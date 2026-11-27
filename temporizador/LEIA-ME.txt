@@ -1,0 +1,35 @@
+TEMPORIZADOR FLUTUANTE (para o LightBurn)
+=========================================
+
+COMO ABRIR
+  Clique duas vezes em Temporizador.vbs (nao aparece janela preta).
+
+COMO USAR
+  +  /  -            ajusta 1 minuto (segurando Shift, ajusta 15 segundos)
+  Roda do mouse      mesma coisa, passando o mouse por cima do relogio
+  Duplo clique       digita a duracao em minutos (ex.: 47)
+  INICIAR            comeca a contagem; vira PAUSAR / CONTINUAR
+  ZERAR              volta para a duracao escolhida
+  Engrenagem         configuracao: opacidade (40% a 100%), sempre no topo,
+                     som do alarme e fechar
+  X                  fecha
+  Arrastar           clique no fundo ou no relogio e arraste para onde quiser
+  Botao direito      abre o mesmo menu de configuracao
+  Teclado            Espaco = iniciar/pausar, R = zerar
+
+QUANDO O TEMPO ACABA
+  A janela pisca em vermelho, toca o alarme em loop e o relogio passa a
+  contar para cima (+02:35 = terminou ha 2 min e 35 s). Clique em OK para
+  parar o alarme.
+
+O QUE FICA SALVO
+  Posicao na tela, ultima duracao, som, opacidade e "sempre no topo"
+  em: %APPDATA%\TemporizadorFlutuante\config.json
+
+ATALHO NA AREA DE TRABALHO
+  Clique com o botao direito em Temporizador.vbs > Mostrar mais opcoes >
+  Enviar para > Area de trabalho (criar atalho).
+
+ABRIR JUNTO COM O WINDOWS
+  Tecle Win+R, digite shell:startup e copie um atalho do Temporizador.vbs
+  para dentro dessa pasta.
