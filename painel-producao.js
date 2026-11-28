@@ -1,7 +1,7 @@
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { extrairDadosPublicacao, urlEdicao } = require('./url-publicacao-cms');
-const { chaveTitulo, encontrarLinkPorTitulo } = require('./compartilhar-materias');
+const { chaveTitulo, encontrarLinkPorTitulo, identidadeMateria } = require('./compartilhar-materias');
 const { buscarInformacoesNaListagem, validarUrlMateria } = require('./links-manuais');
 const { criarContadorPendentesCms } = require('./pendencias-cms');
 
@@ -82,6 +82,39 @@ async function recuperarLinksPorCompartilhamento(historico, compartilhamento, al
     if (motivo) await historico.registrarMotivoLink(item.id, motivo, sinal);
   }
   return recuperadas;
+}
+
+// Conferência de segurança: o acompanhamento da aba do CMS pode perder o
+// clique de postar. Se o título aparece na listagem pública, a matéria foi
+// publicada e entra na Seleção de Links com o link encontrado.
+async function confirmarAguardandoPorLinkPublico(historico, compartilhamento,
+  { sinal = null, progresso = null, limitePaginas = 10 } = {}) {
+  if (!historico.aguardandoPublicacao || !historico.confirmarPublicacaoPorLink || !compartilhamento?.consultarPaginas) return 0;
+  const pendentes = await historico.aguardandoPublicacao();
+  if (!pendentes.length || sinal?.aborted) return 0;
+  const busca = await compartilhamento.consultarPaginas({ limitePaginas, sinal, progresso });
+  if (sinal?.aborted || busca.cancelado) return 0;
+  const publicadas = await historico.publicadas();
+  const urlsOcupadas = new Set(publicadas.map(item => item.urlOriginal).filter(Boolean));
+  const titulosPublicados = new Set(publicadas.map(item => chaveTitulo(item.titulo)));
+  const contagem = new Map();
+  for (const item of pendentes) contagem.set(chaveTitulo(item.titulo), (contagem.get(chaveTitulo(item.titulo)) || 0) + 1);
+  let confirmadas = 0;
+  for (const item of pendentes) {
+    if (sinal?.aborted) break;
+    const chave = chaveTitulo(item.titulo);
+    // Título repetido: sem certeza de qual registro foi postado.
+    if (contagem.get(chave) > 1 || titulosPublicados.has(chave)) continue;
+    const { url } = encontrarLinkPorTitulo(item.titulo, busca.candidatos);
+    if (!url || urlsOcupadas.has(url)) continue;
+    const diaPublico = Date.parse(dataDaUrl(url) + 'T12:00:00Z');
+    if (!Number.isFinite(diaPublico) || Math.abs(diaPublico - Date.parse(item.criadoEm)) > 36 * 60 * 60 * 1000) continue;
+    try {
+      await historico.confirmarPublicacaoPorLink(item.id, chave, url, sinal);
+      urlsOcupadas.add(url); titulosPublicados.add(chave); confirmadas++;
+    } catch (erro) { console.warn('[AUTOXS] Confirmação pela listagem pública: ' + erro.message); }
+  }
+  return confirmadas;
 }
 
 async function recuperarLinksPendentes(historico, request) {
@@ -177,6 +210,8 @@ function criarBuscadorLinks(historico, compartilhamento, {
   function cancelarTodas() { for (const id of ativas.keys()) cancelar(id); }
   async function procurarPendentes() {
     if (!historico.publicadas) return;
+    try { await confirmarAguardandoPorLinkPublico(historico, compartilhamento, { limitePaginas:limite }); }
+    catch (erro) { console.warn('[AUTOXS] Confirmação pela listagem pública: ' + erro.message); }
     for (const item of await historico.publicadas()) {
       if (item.urlOriginal || ativas.has(item.id)) continue;
       try { await procurar(item.id); }
@@ -193,6 +228,18 @@ function criarPainelProducao(context, historico, compartilhamento = null, buscad
   const urlIntegrada = url + '?integrado=1';
   const buscador = buscadorExterno || criarBuscadorLinks(historico, compartilhamento);
   const pendentesCms = criarContadorPendentesCms(context);
+  // Botão "Selecionar" da página de Últimas: inclui a matéria na Seleção de Links.
+  compartilhamento?.definirSelecao?.(async entrada => {
+    const url = identidadeMateria(validarUrlMateria(entrada?.url).href);
+    let dados = { url, titulo:String(entrada?.titulo || ''), chapeu:String(entrada?.chapeu || ''), subtitulo:'' };
+    try {
+      const leitura = await compartilhamento.consultarMateria({ url, titulo:dados.titulo, chapeu:dados.chapeu });
+      if (leitura?.ok && leitura.dados) dados = { url, titulo:leitura.dados.titulo || dados.titulo,
+        chapeu:leitura.dados.chapeu || dados.chapeu, subtitulo:leitura.dados.subtitulo || '' };
+    } catch (erro) { console.warn('[AUTOXS] Seleção pela listagem: ' + erro.message); }
+    const registro = await historico.adicionarLinkManual(dados);
+    return { titulo:registro.titulo };
+  });
   let pagina = null;
   let abrindo = null;
   let recuperando = null;
@@ -232,6 +279,10 @@ function criarPainelProducao(context, historico, compartilhamento = null, buscad
             } finally { if (buscaManual === controlador) buscaManual = null; }
             break;
           }
+          case 'abrirUltimas':
+            if (!compartilhamento?.abrir) throw new Error('A página de Últimas não está disponível.');
+            await compartilhamento.abrir(); resultado = true;
+            break;
           case 'cancelarBuscaManual':
             resultado = Boolean(buscaManual);
             buscaManual?.abort();
@@ -314,4 +365,4 @@ function criarPainelProducao(context, historico, compartilhamento = null, buscad
   return { abrir, integrar };
 }
 
-module.exports = { criarPainelProducao, recuperarLinksPendentes, recuperarLinksPorCompartilhamento, criarBuscadorLinks };
+module.exports = { criarPainelProducao, recuperarLinksPendentes, recuperarLinksPorCompartilhamento, confirmarAguardandoPorLinkPublico, criarBuscadorLinks };
