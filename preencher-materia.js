@@ -113,13 +113,26 @@ async function preencherCampos(aba, entrada) {
 function criarEnvioIndividual(context, garantirLogin, prepararFotos, criarAba, aoEvento) {
   let abaAdicionar = null;
   let ultimoEnvio = null;
-  let pararAcompanhamento = null;
+  // Abas com matéria preenchida cuja postagem ainda não foi confirmada: ficam
+  // abertas e acompanhadas até o operador publicar. Reaproveitar uma delas
+  // apagaria o formulário e deixaria a matéria fora da Seleção de Links.
+  const aguardandoPostagem = new Map();
+  const MAXIMO_AGUARDANDO = 3;
   async function obterAba() {
     if (!abaAdicionar || abaAdicionar.isClosed()) {
       abaAdicionar = await criarAba();
       ultimoEnvio = null;
     }
     return abaAdicionar;
+  }
+  // O acompanhamento de cada aba sai da espera quando a postagem é confirmada.
+  async function acompanharPostagem(aba, dados) {
+    const parar = await acompanharPublicacaoAdicao(aba, dados, async evento => {
+      if (evento.tipo === 'concluido') aguardandoPostagem.delete(aba);
+      return aoEvento(evento);
+    });
+    aguardandoPostagem.set(aba, { parar, titulo:dados.campos.titulo || 'sem título' });
+    aba.once('close', () => aguardandoPostagem.delete(aba));
   }
   async function abrirFormulario(aba) {
     await aba.goto(ORIGEM, {waitUntil:'domcontentloaded'});
@@ -132,8 +145,8 @@ function criarEnvioIndividual(context, garantirLogin, prepararFotos, criarAba, a
     const id = entrada.id;
     if (typeof id !== 'string' || !/^[a-zA-Z0-9-]{1,100}$/.test(id)) throw new Error('Identifique a matéria novamente para preencher o site.');
     const conteudo = JSON.stringify(campos);
-    const reutilizada = abaAdicionar !== null && !abaAdicionar.isClosed();
-    const aba = await obterAba();
+    let reutilizada = abaAdicionar !== null && !abaAdicionar.isClosed();
+    let aba = await obterAba();
     if (ultimoEnvio && ultimoEnvio.id === id && ultimoEnvio.concluido && ultimoEnvio.conteudo === conteudo && aba.url() === URL_ADICIONAR) {
       const titulo = aba.locator('#inp_title');
       if (await titulo.count() === 1 && await titulo.evaluate(e => e.value) === campos.titulo) {
@@ -142,16 +155,38 @@ function criarEnvioIndividual(context, garantirLogin, prepararFotos, criarAba, a
         return { ...ultimoEnvio.resultado, reutilizada:true };
       }
     }
+    // A aba só é reaproveitada quando a matéria anterior já foi postada. Se ela
+    // ainda espera a postagem, continua aberta e acompanhada, e esta matéria vai
+    // para outra aba; passando do limite de abas à espera, a atual cede o lugar.
+    const esperando = aguardandoPostagem.get(aba);
+    if (esperando) {
+      if (aguardandoPostagem.size < MAXIMO_AGUARDANDO) {
+        abaAdicionar = await criarAba();
+        aba = abaAdicionar;
+        reutilizada = false;
+      } else {
+        await log(`A matéria “${esperando.titulo}”, ainda não postada, será substituída nesta aba.`);
+        esperando.parar();
+        aguardandoPostagem.delete(aba);
+      }
+    }
     const registro = {id,concluido:false,conteudo};
     ultimoEnvio = registro;
-    pararAcompanhamento?.();
-    pararAcompanhamento = null;
     await log(reutilizada ? 'Abrindo um novo formulário na mesma aba…' : 'Abrindo Adicionar no site…');
     // Reabre Adicionar para limpar também foto, categoria e demais dados da matéria anterior.
     await abrirFormulario(aba);
     if (await aba.locator('#inp_title').evaluate(e=>e.value)) throw new Error('O formulário não está vazio. Confira a aba aberta.');
     await log('Preenchendo os campos da matéria…');
     registro.resultado = await preencherCampos(aba,campos);
+    // O acompanhamento entra aqui, antes da foto e antes de gravar no histórico:
+    // o operador pode postar assim que vê o formulário preenchido, e uma postagem
+    // que acontece fora do acompanhamento nunca chega à Seleção de Links.
+    if (aoEvento) {
+      try { await acompanharPostagem(aba, { id, campos }); }
+      catch (erro) {
+        registro.resultado.avisos.push('O histórico não pôde acompanhar esta publicação: ' + erro.message);
+      }
+    }
     try {
       const foto = await prepararFotos(aba, { ...entrada, campos }, log);
       if (foto?.avisos?.length) registro.resultado.avisos.push(...foto.avisos);
@@ -161,11 +196,11 @@ function criarEnvioIndividual(context, garantirLogin, prepararFotos, criarAba, a
     }
     registro.concluido = true;
     if (aoEvento) {
-      try {
-        await aoEvento({ tipo:'preparado', id, campos });
-        pararAcompanhamento = await acompanharPublicacaoAdicao(aba, { id, campos }, aoEvento);
-      } catch (erro) {
-        registro.resultado.avisos.push('O histórico não pôde acompanhar esta publicação: ' + erro.message);
+      // Se a postagem já foi confirmada enquanto a foto era preparada, este
+      // registro não rebaixa a matéria: o histórico preserva a conclusão.
+      try { await aoEvento({ tipo:'preparado', id, campos }); }
+      catch (erro) {
+        registro.resultado.avisos.push('O histórico não registrou o preenchimento: ' + erro.message);
       }
     }
     await aba.evaluate(avisos => {
