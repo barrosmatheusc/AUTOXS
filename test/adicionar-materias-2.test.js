@@ -145,8 +145,14 @@ test('importação direta reconhece lotes de uma, três e quatro matérias sem d
     const texto=Array.from({length:quantidade},(_,i)=>radar(i+1,`Direta ${i+1}`,`direta-${i+1}.jpg`)).join('\n\n');
     const primeira=await captura.importarLote({texto,origem:'E-mail de teste'});
     assert.equal(primeira.novas,quantidade);
+    // Enviada ao formulário mas não postada: colar de novo devolve à fila, sem duplicar.
     const repetida=await captura.importarLote({texto,origem:'E-mail de teste'});
-    assert.equal(repetida.novas,0); assert.equal(repetida.duplicatas.length,quantidade);
+    assert.equal(repetida.novas,quantidade); assert.equal(repetida.duplicatas.length,0);
+    assert.deepEqual(repetida.ids,primeira.ids);
+    // Já postada no site: aí sim é repetida.
+    for(const id of primeira.ids) await captura.marcarEstado(id,'publicada','Postada no site.');
+    const postada=await captura.importarLote({texto,origem:'E-mail de teste'});
+    assert.equal(postada.novas,0); assert.equal(postada.duplicatas.length,quantidade);
     const estado=await captura.listar(); assert.equal(estado.rascunhos.length,quantidade);
     assert.deepEqual(estado.rascunhos.map(item=>item.campos.imagemNome),
       Array.from({length:quantidade},(_,i)=>`direta-${i+1}.jpg`));

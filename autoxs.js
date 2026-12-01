@@ -1405,6 +1405,9 @@ async function executar() {
       chapeu:evento.campos.chapeu, subtitulo:evento.campos.bigode, urlOriginal:evento.urlOriginal || '',
       urlCms:evento.urlCms || '',
       situacao, formaConclusao: situacao === 'concluido' ? 'manual' : null });
+    if (situacao === 'concluido') {
+      void require('./captura-ponte').marcarCapturaPublicada(context, evento.id);
+    }
     if (situacao === 'concluido' && !registro.urlOriginal) {
       void buscadorLinks.agendarAposPublicacao(registro.id)
         .catch(erro => console.warn('[AUTOXS] Busca de link público: ' + erro.message));

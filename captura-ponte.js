@@ -5,12 +5,14 @@ const { criarPreferenciasAutoXS } = require('./preferencias-autoxs');
 const { buscarFotoLocal } = require('./foto-local');
 
 const instalacoes = new WeakMap();
+const capturas = new WeakMap();
 const urlPainel = pathToFileURL(path.join(__dirname, 'adicionar-painel.html')).href;
 
 function instalarCaptura(context, pasta) {
   if (!context || typeof context.exposeBinding !== 'function') return Promise.resolve(false);
   if (instalacoes.has(context)) return instalacoes.get(context);
   const captura = criarCapturaMaterias(pasta);
+  capturas.set(context, captura);
   const preferencias = criarPreferenciasAutoXS();
   async function preparar(id) {
     const rascunho = await captura.prepararEncaminhamento(id);
@@ -64,4 +66,12 @@ function instalarCaptura(context, pasta) {
   return instalacao;
 }
 
-module.exports = { instalarCaptura };
+// Chamado quando o AutoXS confirma que a matéria foi postada no site.
+async function marcarCapturaPublicada(context, id) {
+  const captura = capturas.get(context);
+  if (!captura || typeof id !== 'string') return false;
+  try { await captura.marcarEstado(id, 'publicada', 'Postada no site.'); return true; }
+  catch { return false; }
+}
+
+module.exports = { instalarCaptura, marcarCapturaPublicada };
