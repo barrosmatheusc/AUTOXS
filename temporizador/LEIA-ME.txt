@@ -11,11 +11,28 @@ COMO USAR
   INICIAR            comeca a contagem; vira PAUSAR / CONTINUAR
   ZERAR              volta para a duracao escolhida
   Engrenagem         configuracao: opacidade (40% a 100%), sempre no topo,
-                     som do alarme e fechar
+                     som do alarme, monitorar o LightBurn e fechar
   X                  fecha
   Arrastar           clique no fundo ou no relogio e arraste para onde quiser
   Botao direito      abre o mesmo menu de configuracao
   Teclado            Espaco = iniciar/pausar, R = zerar
+
+MONITOR DO LIGHTBURN (ligado por padrao)
+  O temporizador le a janela do LightBurn (o texto "Busy : 1:02 (4:55)" do
+  painel do laser) e acompanha o trabalho sozinho:
+    - quando o trabalho comeca, o visor passa a mostrar o tempo QUE FALTA
+      segundo o proprio LightBurn, em azul, e a linha de baixo mostra o
+      quanto ja foi (ex.: "laser: 1:02 decorrido");
+    - quando o trabalho termina, o alarme toca na hora e a linha de baixo
+      mostra "trabalho terminou em 5:57";
+    - se voce apertar Stop, mostra "trabalho interrompido" e tambem avisa;
+    - enquadramento (Frame) e movimentos curtos nao disparam alarme
+      (so conta como trabalho o que comeca com previsao de 20 s ou mais).
+  Nao precisa configurar nada no LightBurn: nada e enviado para ele, o
+  temporizador so LE a janela. Para desligar, use a engrenagem.
+  Funciona bem em laser de diodo/GRBL, onde o LightBurn envia o trabalho
+  comando por comando e sabe o andamento real. Em CO2 com controladora
+  Ruida isso nao valeria, porque o arquivo vai inteiro para a controladora.
 
 QUANDO O TEMPO ACABA
   A janela pisca em vermelho, toca o alarme em loop e o relogio passa a
