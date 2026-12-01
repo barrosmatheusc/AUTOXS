@@ -325,7 +325,12 @@ function criarPainelProducao(context, historico, compartilhamento = null, buscad
       const frame = quadro();
       if (frame && !alvo.isClosed()) void frame.evaluate(dados => window.atualizarProgressoProcura?.(dados), evento).catch(() => {});
     });
-    alvo.on('close', () => { deixarDeObservar?.(); deixarDeOuvirBusca(); });
+    // Confere de tempos em tempos as matérias postadas que o acompanhamento da aba não confirmou.
+    const conferencia = setInterval(() => {
+      void recuperarPendentes().catch(erro => console.warn('[AUTOXS] Busca de links: ' + erro.message));
+    }, 3 * 60 * 1000);
+    conferencia.unref?.();
+    alvo.on('close', () => { clearInterval(conferencia); deixarDeObservar?.(); deixarDeOuvirBusca(); });
     return urlIntegrada;
   }
   async function abrir(aba = 'estatisticas') {

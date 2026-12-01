@@ -7,6 +7,9 @@ const normalizar = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f
 // Inputs do CMS têm uma linha; a revisão permite colar texto com quebras.
 // Preserva letras, acentos e caixa, normalizando apenas espaços e Unicode.
 const linhaUnica = s => String(s || '').normalize('NFC').replace(/\s+/g, ' ').trim();
+function removerPrefixoAtualizacao(titulo) {
+  return String(titulo || '').replace(/^\s*atualiza[çc][ãa]o\s*[—–:|-]+\s*/iu, '').trim();
+}
 function validarCampos(entrada) {
   const nomes = ['categoria','data','titulo','chapeu','bigode','redacao','autor','imagem','imagemNome','legendaImagem','creditoImagem','portais','tags','tipoRadar','cidade'];
   const obrigatorios = ['categoria','data','titulo','chapeu','bigode','redacao','autor','imagem'];
@@ -18,6 +21,8 @@ function validarCampos(entrada) {
   for (const chave of ['categoria', 'titulo', 'chapeu', 'bigode', 'autor', 'imagemNome', 'legendaImagem', 'creditoImagem', 'portais', 'tags', 'tipoRadar', 'cidade']) campos[chave] = linhaUnica(campos[chave]);
   // Garante a caixa alta no formulário mesmo após uma edição manual na revisão.
   campos.chapeu = campos.chapeu.trim().toLocaleUpperCase('pt-BR');
+  // O aviso de atualização vem do e-mail da redação e não vai para o título publicado.
+  campos.titulo = removerPrefixoAtualizacao(campos.titulo);
   if (nomes.some(k => campos[k].length > 120000)) throw new Error('A matéria ultrapassou o tamanho permitido.');
   formatarData(campos.data);
   return campos;
@@ -178,12 +183,16 @@ function criarEnvioIndividual(context, garantirLogin, prepararFotos, criarAba, a
     if (await aba.locator('#inp_title').evaluate(e=>e.value)) throw new Error('O formulário não está vazio. Confira a aba aberta.');
     await log('Preenchendo os campos da matéria…');
     registro.resultado = await preencherCampos(aba,campos);
-    // O acompanhamento entra aqui, antes da foto e antes de gravar no histórico:
-    // o operador pode postar assim que vê o formulário preenchido, e uma postagem
-    // que acontece fora do acompanhamento nunca chega à Seleção de Links.
+    // Começa a vigiar o botão de postar logo após preencher os campos: a
+    // escolha manual da foto pode demorar, e o operador pode postar antes de
+    // o AutoXS perceber a foto escolhida. A vigia entra antes do registro no
+    // histórico porque gravar leva alguns milissegundos, e uma postagem que
+    // acontece fora do acompanhamento nunca chega à Seleção de Links.
     if (aoEvento) {
-      try { await acompanharPostagem(aba, { id, campos }); }
-      catch (erro) {
+      try {
+        await acompanharPostagem(aba, { id, campos });
+        await aoEvento({ tipo:'preparado', id, campos });
+      } catch (erro) {
         registro.resultado.avisos.push('O histórico não pôde acompanhar esta publicação: ' + erro.message);
       }
     }
@@ -195,14 +204,6 @@ function criarEnvioIndividual(context, garantirLogin, prepararFotos, criarAba, a
       registro.resultado.avisos.push('FOTO PENDENTE — ' + (erro.message || 'não foi possível preparar a imagem de destaque.'));
     }
     registro.concluido = true;
-    if (aoEvento) {
-      // Se a postagem já foi confirmada enquanto a foto era preparada, este
-      // registro não rebaixa a matéria: o histórico preserva a conclusão.
-      try { await aoEvento({ tipo:'preparado', id, campos }); }
-      catch (erro) {
-        registro.resultado.avisos.push('O histórico não registrou o preenchimento: ' + erro.message);
-      }
-    }
     await aba.evaluate(avisos => {
       const aviso=document.createElement('div'); aviso.id='autoxs-aviso-envio'; aviso.setAttribute('role','status');
       aviso.textContent='AUTOXS — Confira os campos e clique no botão de enviar do site quando quiser publicar a matéria.' + (avisos.length ? ' ' + avisos.join(' ') : '');
@@ -257,4 +258,4 @@ function criarEnvioAoSite(context, garantirLogin, prepararFotos = async () => {}
   enviar.listarCategorias = (numero = 1) => obterEspaco(numero).listarCategorias();
   return enviar;
 }
-module.exports = { preencherCampos, criarEnvioAoSite, formatarData, validarCampos };
+module.exports = { preencherCampos, criarEnvioAoSite, formatarData, validarCampos, removerPrefixoAtualizacao };

@@ -280,7 +280,17 @@ function criarCapturaMaterias(pasta = PASTA_PADRAO, relogio = () => new Date()) 
       for (const parte of partes) {
         const assinatura = hash(parte.texto);
         const existente = estado.mensagens.find(item => item.assinatura === assinatura && !item.descartada);
-        if (existente) { duplicatas.push(existente.rascunhoId || existente.id); continue; }
+        if (existente) {
+          // Só conta como repetida a matéria já postada no site. Se ela foi
+          // apenas enviada ao formulário (ou o AutoXS reiniciou antes de
+          // postar), volta para a fila em vez de ficar bloqueada.
+          const anterior = estado.rascunhos.find(item => item.id === existente.rascunhoId);
+          if (!anterior || anterior.status === 'publicada') { duplicatas.push(existente.rascunhoId || existente.id); continue; }
+          anterior.status = 'na-fila'; anterior.atualizadoEm = agora();
+          anterior.motivo = 'Colada de novo; a matéria ainda não tinha sido postada no site.';
+          ids.push(anterior.id);
+          continue;
+        }
         const mensagemId = randomUUID(), rascunhoId = randomUUID();
         const campos = identificar(parte.texto, agora());
         estado.mensagens.push({ id:mensagemId, metodo:'colar', origem:String(entrada.origem || 'E-mail colado no Adicionar Matérias').slice(0, 200),

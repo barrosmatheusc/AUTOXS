@@ -166,3 +166,11 @@ test('matéria à espera de postagem mantém a aba e é registrada depois',async
   assert.equal(m.salvamentos(),1);
  }finally{await m.c.close();}
 });
+
+test('título enviado ao site não leva o prefixo ATUALIZAÇÃO', () => {
+  const { removerPrefixoAtualizacao } = require('../preencher-materia');
+  assert.equal(removerPrefixoAtualizacao('ATUALIZAÇÃO — CRB contrata Ítalo Rodrigues como executivo de futebol'),
+    'CRB contrata Ítalo Rodrigues como executivo de futebol');
+  assert.equal(removerPrefixoAtualizacao('Atualização - Polícia relata'), 'Polícia relata');
+  assert.equal(removerPrefixoAtualizacao('Atualização de cadastro termina hoje'), 'Atualização de cadastro termina hoje');
+});

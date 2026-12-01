@@ -472,7 +472,7 @@
         }
         mostrarEstado(`Separando e distribuindo ${analise.quantidade} matérias…`, 'carregando');
         const resultado = await acaoFila('importarLote', { entrada:{ texto:bruto.value, origem:'E-mail colado no Adicionar Matérias' } });
-        if (!resultado.novas) throw new Error('Estas matérias já estão nos painéis ou na fila. Nenhum registro foi duplicado.');
+        if (!resultado.novas) throw new Error('Estas matérias já foram postadas no site. Nenhum registro foi duplicado.');
         resultado.ids.forEach(id => idsFilaAutorizados.add(id));
         iniciarNovaMateria({ focar:false });
         const distribuicao = await drenarFilaInterna(resultado.ids);
