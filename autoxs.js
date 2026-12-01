@@ -17,6 +17,7 @@ const { acompanharFotosAdicao } = require('./fotos-adicao');
 const { instalarBotaoLegenda } = require('./botao-legenda');
 const { instalarSugestoesChapeuCMS } = require('./sugestoes-chapeu-cms');
 const { validarRequisitosDaMateria, instalarProtecaoEnvioCMS } = require('./requisitos-materia');
+const { conferirArteDaSputnik } = require('./arte-sputnik');
 const { prepararImagensAgenciaBrasil, analisarImagensAgenciaBrasil, extrairHtmlRequisicao } = require('./agencia-brasil-imagens');
 const { lerCategoriaAtual, podeGerarImagemRJ, gerarImagemRJ, gerarImagemPorSolicitacao, imagemEmGeracao } = require('./imagem-rj');
 const { carregarIntegracaoLocal } = require('./integracao-local');
@@ -611,7 +612,14 @@ async function lerPendencias(aba) {
   }
   await mostrarConferenciaCategoria(aba, conferenciaCategoria);
   const imagem = await verificarImagemDestaque(aba);
-  return { temChapeu: Boolean(chapeu), temImagem: imagem.temImagem, categoria, conferenciaCategoria };
+  // A arte padrao da Sputnik passa na conferencia de foto, mas nao e a foto da
+  // materia: quando ela esta no destaque, a materia fica para conferencia manual.
+  const autor = await aba.locator('#inp_author').inputValue().catch(() => '');
+  const conferenciaFoto = imagem.temImagem === true
+    ? await conferirArteDaSputnik(aba, { autor, fonte: imagem.fonte }).catch(() => ({ revisar:false }))
+    : { revisar:false };
+  return { temChapeu: Boolean(chapeu), temImagem: imagem.temImagem, categoria, conferenciaCategoria,
+    conferenciaFoto };
 }
 
 async function mostrarAvisoMateriaIncompleta(aba) {
@@ -860,6 +868,10 @@ async function processarLote(materias, operacoes) {
           await operacoes.log('  ' + estado.conferenciaCategoria.mensagem);
           continue;
         }
+        if (estado.conferenciaFoto?.revisar) {
+          await operacoes.log('  ' + estado.conferenciaFoto.mensagem);
+          continue;
+        }
         if (estado.temChapeu !== true || estado.temImagem !== true) {
           await operacoes.log(estado.temChapeu !== true ? '  Falta chapéu. Aba mantida para preenchimento manual.' : '  Foto não confirmada. Confira a aba manualmente.');
           continue;
@@ -919,7 +931,9 @@ async function processarLote(materias, operacoes) {
       await operacoes.log(estado.temImagem === true ? '  Foto conferida.' : estado.temImagem === false
         ? '  Falta foto.' : '  Não foi possível confirmar a foto.');
       if (estado.conferenciaCategoria?.mensagem) await operacoes.log('  ' + estado.conferenciaCategoria.mensagem);
-      if (estado.temChapeu === true && estado.temImagem === true && !estado.conferenciaCategoria?.revisar) {
+      if (estado.conferenciaFoto?.revisar) await operacoes.log('  ' + estado.conferenciaFoto.mensagem);
+      if (estado.temChapeu === true && estado.temImagem === true
+        && !estado.conferenciaCategoria?.revisar && !estado.conferenciaFoto?.revisar) {
         etapa = 'enviar a matéria';
         if (await operacoes.enviar(aba)) {
           resumo.enviadas++;
@@ -1717,6 +1731,7 @@ module.exports = { lerFotoEscolhida, registrarEscolhaDeFoto, diagnosticarImagemD
         await imagens.count();
 
       let imagensDestaque = 0;
+      let fonteDestaque = '';
 
       for (
         let i = 0;
@@ -1766,6 +1781,8 @@ module.exports = { lerFotoEscolhida, registrarEscolhaDeFoto, diagnosticarImagemD
             }
             if (/(?:placeholder|no[-_]?image|sem[-_]?imagem|default[-_]?image)/i.test(carregamento.src)) continue;
             imagensDestaque++;
+            // O endereco da primeira foto aceita alimenta a conferencia da arte da Sputnik.
+            if (!fonteDestaque) fonteDestaque = carregamento.src;
           }
 
         } catch {}
@@ -1777,7 +1794,10 @@ module.exports = { lerFotoEscolhida, registrarEscolhaDeFoto, diagnosticarImagemD
           imagensDestaque > 0,
 
         quantidade:
-          imagensDestaque
+          imagensDestaque,
+
+        fonte:
+          fonteDestaque
       };
 
     } catch {
