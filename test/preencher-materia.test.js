@@ -109,3 +109,11 @@ test('permite todos os campos em branco sem escolher categoria nem publicar',asy
   assert.equal(m.salvamentos(),0);
  }finally{await m.c.close();}
 });
+
+test('título enviado ao site não leva o prefixo ATUALIZAÇÃO', () => {
+  const { removerPrefixoAtualizacao } = require('../preencher-materia');
+  assert.equal(removerPrefixoAtualizacao('ATUALIZAÇÃO — CRB contrata Ítalo Rodrigues como executivo de futebol'),
+    'CRB contrata Ítalo Rodrigues como executivo de futebol');
+  assert.equal(removerPrefixoAtualizacao('Atualização - Polícia relata'), 'Polícia relata');
+  assert.equal(removerPrefixoAtualizacao('Atualização de cadastro termina hoje'), 'Atualização de cadastro termina hoje');
+});
