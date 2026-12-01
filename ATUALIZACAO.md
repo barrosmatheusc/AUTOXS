@@ -16,7 +16,7 @@ Se as versoes forem iguais, o BAT informa que o AutoXS ja esta atualizado. Se a 
 
 O BAT compara o commit anterior com o novo somente para `package.json` e `package-lock.json`. Se nenhum deles mudou, nao executa npm. Se algum mudou, executa `npm ci --ignore-scripts`; scripts automaticos de pacotes ficam desativados. Ele nao inicia o AutoXS.
 
-E preciso ter Git e Node.js/npm instalados. Uma pasta copiada sem o historico `.git` precisa ser preparada como copia Git antes de usar o BAT. Na primeira instalacao, as dependencias precisam ser instaladas e os dados locais precisam ser configurados separadamente.
+E preciso ter Git e Node.js/npm instalados. Uma pasta copiada sem o historico `.git` precisa ser preparada como copia Git antes de usar o BAT. Na primeira instalacao, as dependencias precisam ser instaladas e os dados locais precisam ser configurados separadamente. O BAT nao instala Python: o modulo Download e Transcricao tem o proprio instalador, o `INSTALAR DOWNLOAD E TRANSCRICAO.bat`, descrito em `gerador-videos/INSTALACAO.md`.
 
 ## O que permanece em cada computador
 
