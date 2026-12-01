@@ -192,11 +192,12 @@ function metadadosInformados(campos) {
 async function aguardarSelecaoManual(aba, dialog, imageIdAnterior=null) {
   const resultado=await dialog.evaluate((modal,{seletorId,anterior})=>new Promise(resolve=>{
     let concluido=false;
-    const estaVisivel=()=>!modal.hidden && modal.getAttribute('aria-hidden')!=='true' &&
+    // Removido do DOM também conta como fechado (alguns modais são destruídos ao confirmar).
+    const estaVisivel=()=>modal.isConnected && !modal.hidden && modal.getAttribute('aria-hidden')!=='true' &&
       getComputedStyle(modal).display!=='none' && getComputedStyle(modal).visibility!=='hidden';
     const finalizar=()=>{
       if(concluido || estaVisivel()) return;
-      concluido=true; observador.disconnect();
+      concluido=true; observador.disconnect(); clearInterval(verificacao);
       modal.removeEventListener('close',finalizar);
       modal.removeEventListener('hidden.bs.modal',finalizar);
       const campo=document.querySelector(seletorId);
@@ -204,6 +205,8 @@ async function aguardarSelecaoManual(aba, dialog, imageIdAnterior=null) {
       resolve({imageId,selecionada:Boolean(imageId && imageId!==anterior)});
     };
     const observador=new MutationObserver(finalizar);
+    // Rede de segurança: confere a cada meio segundo se o modal sumiu.
+    const verificacao=setInterval(finalizar,500);
     observador.observe(modal,{attributes:true,attributeFilter:['hidden','class','style','aria-hidden']});
     modal.addEventListener('close',finalizar,{once:true});
     modal.addEventListener('hidden.bs.modal',finalizar,{once:true});

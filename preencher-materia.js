@@ -157,14 +157,9 @@ function criarEnvioIndividual(context, garantirLogin, prepararFotos, criarAba, a
     if (await aba.locator('#inp_title').evaluate(e=>e.value)) throw new Error('O formulário não está vazio. Confira a aba aberta.');
     await log('Preenchendo os campos da matéria…');
     registro.resultado = await preencherCampos(aba,campos);
-    try {
-      const foto = await prepararFotos(aba, { ...entrada, campos }, log);
-      if (foto?.avisos?.length) registro.resultado.avisos.push(...foto.avisos);
-      if (foto?.estado) registro.resultado.foto = foto;
-    } catch (erro) {
-      registro.resultado.avisos.push('FOTO PENDENTE — ' + (erro.message || 'não foi possível preparar a imagem de destaque.'));
-    }
-    registro.concluido = true;
+    // Começa a vigiar o botão de postar logo após preencher os campos: a
+    // escolha manual da foto pode demorar, e o operador pode postar antes de
+    // o AutoXS perceber a foto escolhida.
     if (aoEvento) {
       try {
         await aoEvento({ tipo:'preparado', id, campos });
@@ -173,6 +168,14 @@ function criarEnvioIndividual(context, garantirLogin, prepararFotos, criarAba, a
         registro.resultado.avisos.push('O histórico não pôde acompanhar esta publicação: ' + erro.message);
       }
     }
+    try {
+      const foto = await prepararFotos(aba, { ...entrada, campos }, log);
+      if (foto?.avisos?.length) registro.resultado.avisos.push(...foto.avisos);
+      if (foto?.estado) registro.resultado.foto = foto;
+    } catch (erro) {
+      registro.resultado.avisos.push('FOTO PENDENTE — ' + (erro.message || 'não foi possível preparar a imagem de destaque.'));
+    }
+    registro.concluido = true;
     await aba.evaluate(avisos => {
       const aviso=document.createElement('div'); aviso.id='autoxs-aviso-envio'; aviso.setAttribute('role','status');
       aviso.textContent='AUTOXS — Confira os campos e clique no botão de enviar do site quando quiser publicar a matéria.' + (avisos.length ? ' ' + avisos.join(' ') : '');
