@@ -254,7 +254,7 @@ test('campo real: reconhece rótulos variados e nome/id, ignorando campo oculto'
       const cargas = new WeakMap([[page, Promise.resolve({ erro: null })]]);
       await prepararAbaMateria(page, cargas);
       assert.equal(await localizarCampoChapeu(page).inputValue(), 'Política');
-      assert.deepEqual(await lerPendencias(page), { temChapeu: true, temImagem: true, categoria: '', conferenciaCategoria: { revisar: false, mensagem: '' } });
+      assert.deepEqual(await lerPendencias(page), { temChapeu: true, temImagem: true, categoria: '', conferenciaCategoria: { revisar: false, mensagem: '' }, conferenciaFoto: { revisar: false } });
     } finally { await context.close(); }
   }
 });
