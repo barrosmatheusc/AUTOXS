@@ -17,12 +17,22 @@ try {
 # ---------------- configuracao salva ----------------
 $cfgDir  = Join-Path $env:APPDATA 'TemporizadorFlutuante'
 $cfgFile = Join-Path $cfgDir 'config.json'
-$script:cfg = [ordered]@{ X = -1; Y = -1; Segundos = 1800; Som = $true; Opacidade = 100; NoTopo = $true; Monitorar = $true }
+$script:msgPadrao = [ordered]@{
+    TitFim   = 'O trabalho do laser acabou'
+    TxtFim   = 'Durou {tempo}.'
+    TitParou = 'O trabalho do laser parou'
+    TxtParou = 'Interrompido antes do fim.'
+    TitTempo = 'O tempo acabou'
+    TxtTempo = 'O temporizador chegou ao fim.'
+}
+
+$script:cfg = [ordered]@{ X = -1; Y = -1; Segundos = 1800; Som = $true; Opacidade = 100; NoTopo = $true; Monitorar = $true; Celular = $false; Topico = '' }
+foreach ($k in $script:msgPadrao.Keys) { $script:cfg[$k] = $script:msgPadrao[$k] }
 
 if (Test-Path $cfgFile) {
     try {
         $j = Get-Content $cfgFile -Raw | ConvertFrom-Json
-        foreach ($k in @('X','Y','Segundos','Som','Opacidade','NoTopo','Monitorar')) {
+        foreach ($k in @('X','Y','Segundos','Som','Opacidade','NoTopo','Monitorar','Celular','Topico','TitFim','TxtFim','TitParou','TxtParou','TitTempo','TxtTempo')) {
             if ($null -ne $j.$k) { $script:cfg[$k] = $j.$k }
         }
     } catch { }
@@ -71,6 +81,146 @@ foreach ($f in @('Alarm01.wav','Ring01.wav','Alarm02.wav','notify.wav')) {
     if (Test-Path $p) { $script:wav = $p; break }
 }
 $script:player = New-Object System.Media.SoundPlayer
+
+# ---------------- som de despertador (gerado aqui, sem arquivo externo) ----------------
+# monta um bipe: senoide com 2 harmonicos (timbre de despertador digital) e
+# envelope curto nas pontas para nao estalar
+function New-BipePcm([double]$freq, [double]$seg, [double]$vol, [int]$sr) {
+    $n = [int]($sr * $seg)
+    $b = New-Object byte[] ($n * 2)
+    $pi2 = 2 * [math]::PI
+    $atk = [int]($sr * 0.006)
+    $rel = [int]($sr * 0.030)
+    if ($atk -lt 1) { $atk = 1 }
+    if ($rel -lt 1) { $rel = 1 }
+    for ($i = 0; $i -lt $n; $i++) {
+        $x = $pi2 * $freq * $i / $sr
+        $v = ([math]::Sin($x) + 0.35 * [math]::Sin(2 * $x) + 0.12 * [math]::Sin(3 * $x)) / 1.47
+        $env = 1.0
+        if ($i -lt $atk) { $env = $i / [double]$atk }
+        elseif ($i -ge ($n - $rel)) { $env = ($n - $i) / [double]$rel }
+        $s = [int][math]::Round($v * $env * $vol * 26000)
+        if ($s -gt 32767) { $s = 32767 }
+        if ($s -lt -32767) { $s = -32767 }
+        $b[$i * 2]     = [byte]($s -band 0xFF)
+        $b[$i * 2 + 1] = [byte](($s -shr 8) -band 0xFF)
+    }
+    return ,$b
+}
+
+# 3 grupos de 4 bipes, cada grupo mais alto que o anterior (crescendo);
+# o SoundPlayer repete isso em loop, igual despertador de celular
+function New-SomDespertador {
+    $sr       = 22050
+    $segBipe  = 0.09
+    $segGap   = 0.07
+    $segPausa = 0.55
+    $freq     = 1046.5
+    $vols     = @(0.40, 0.70, 1.00)
+    $porGrupo = 4
+    $nBipe  = [int]($sr * $segBipe) * 2
+    $nGap   = [int]($sr * $segGap) * 2
+    $nPausa = [int]($sr * $segPausa) * 2
+    $pcm = New-Object byte[] ($vols.Count * (($nBipe + $nGap) * $porGrupo + $nPausa))
+    $pos = 0
+    foreach ($v in $vols) {
+        $bip = New-BipePcm $freq $segBipe $v $sr
+        for ($k = 0; $k -lt $porGrupo; $k++) {
+            [System.Buffer]::BlockCopy($bip, 0, $pcm, $pos, $bip.Length)
+            $pos += $nBipe + $nGap
+        }
+        $pos += $nPausa
+    }
+    $ms = New-Object System.IO.MemoryStream
+    $bw = New-Object System.IO.BinaryWriter($ms)
+    $enc = [System.Text.Encoding]::ASCII
+    $bw.Write($enc.GetBytes('RIFF'))
+    $bw.Write([int](36 + $pcm.Length))
+    $bw.Write($enc.GetBytes('WAVE'))
+    $bw.Write($enc.GetBytes('fmt '))
+    $bw.Write([int]16)
+    $bw.Write([int16]1)          # PCM
+    $bw.Write([int16]1)          # mono
+    $bw.Write([int]$sr)
+    $bw.Write([int]($sr * 2))
+    $bw.Write([int16]2)
+    $bw.Write([int16]16)
+    $bw.Write($enc.GetBytes('data'))
+    $bw.Write([int]$pcm.Length)
+    $bw.Write($pcm)
+    $bw.Flush()
+    $ms.Position = 0
+    return $ms
+}
+
+$script:somStream = $null
+try { $script:somStream = New-SomDespertador } catch { }
+
+function Play-Despertador([bool]$loop) {
+    try {
+        if ($script:somStream) {
+            $script:somStream.Position = 0
+            $script:player.Stream = $script:somStream
+            $script:player.Load()
+            if ($loop) { $script:player.PlayLooping() } else { $script:player.Play() }
+            return
+        }
+    } catch { }
+    try {
+        if ($script:wav) {
+            $script:player.SoundLocation = $script:wav
+            if ($loop) { $script:player.PlayLooping() } else { $script:player.Play() }
+        }
+    } catch { }
+}
+
+# ---------------- aviso no celular (app ntfy) ----------------
+try { [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.SecurityProtocolType]::Tls12 } catch { }
+
+function New-TopicoAleatorio {
+    $c = 'abcdefghijkmnpqrstuvwxyz23456789'
+    $r = New-Object System.Random
+    $s = 'laser-'
+    for ($i = 0; $i -lt 10; $i++) { $s += $c[$r.Next(0, $c.Length)] }
+    return $s
+}
+
+# troca {tempo} pela duracao do trabalho; sem duracao, a marca some
+function Expand-Msg([string]$s, [string]$dur) {
+    if (-not $s) { return '' }
+    if ($dur) { return ($s -replace '\{tempo\}', $dur) }
+    # sem duracao conhecida: tira a frase inteira onde estava a marca
+    $partes = @()
+    foreach ($f in [regex]::Split($s, '(?<=[\.\!\?])\s+')) {
+        if ($f -notmatch '\{tempo\}') { $partes += $f }
+    }
+    $r = (($partes -join ' ')).Trim()
+    if (-not $r) { $r = 'O laser terminou.' }
+    return $r
+}
+
+# cabecalho HTTP so aceita ASCII; com acento, manda codificado (RFC 2047)
+function ConvertTo-CabecalhoAscii([string]$s) {
+    if ($s -match '^[\x20-\x7E]*$') { return $s }
+    $b = [System.Text.Encoding]::UTF8.GetBytes($s)
+    return '=?UTF-8?B?' + [Convert]::ToBase64String($b) + '?='
+}
+
+function Send-Celular([string]$titulo, [string]$texto) {
+    if (-not $script:cfg.Celular) { return }
+    $t = [string]$script:cfg.Topico
+    if (-not $t) { return }
+    try {
+        $cli = New-Object System.Net.WebClient
+        $cli.Encoding = [System.Text.Encoding]::UTF8
+        $cli.Headers.Add('Content-Type', 'text/plain; charset=utf-8')
+        $cli.Headers.Add('Title', (ConvertTo-CabecalhoAscii $titulo))
+        $cli.Headers.Add('Priority', 'high')
+        $cli.Headers.Add('Tags', 'alarm_clock')
+        # envio assincrono: a janela nao trava esperando a internet
+        $cli.UploadStringAsync((New-Object System.Uri("https://ntfy.sh/$t")), 'POST', $texto)
+    } catch { }
+}
 
 function Format-Tempo([double]$s) {
     $s = [math]::Max(0, [math]::Ceiling($s))
@@ -185,7 +335,7 @@ function Update-Visor {
     $barra.Width = [int](268 * $frac)
 }
 
-function Start-Alarme {
+function Start-Alarme([string]$titulo = '', [string]$texto = '') {
     $script:state  = 'esgotado'
     $script:finish = Get-Date
     $script:blink  = 0
@@ -195,9 +345,10 @@ function Start-Alarme {
     $btnStart.Text   = 'OK'
     $form.TopMost = $true
     try { $form.Activate() } catch { }
-    if ($script:cfg.Som -and $script:wav) {
-        try { $script:player.SoundLocation = $script:wav; $script:player.PlayLooping() } catch { }
-    }
+    if ($script:cfg.Som) { Play-Despertador $true }
+    if (-not $titulo) { $titulo = [string]$script:cfg.TitTempo }
+    if (-not $texto)  { $texto  = Expand-Msg ([string]$script:cfg.TxtTempo) '' }
+    Send-Celular $titulo $texto
 }
 
 function Stop-Alarme {
@@ -352,7 +503,11 @@ function Update-LightBurn {
                 if ($parado) { $lblInfo.Text = 'trabalho interrompido' }
                 elseif ($dur) { $lblInfo.Text = "trabalho terminou em $dur" }
                 else { $lblInfo.Text = 'trabalho terminado' }
-                Start-Alarme
+                if ($parado) {
+                    Start-Alarme ([string]$script:cfg.TitParou) (Expand-Msg ([string]$script:cfg.TxtParou) $dur)
+                } else {
+                    Start-Alarme ([string]$script:cfg.TitFim) (Expand-Msg ([string]$script:cfg.TxtFim) $dur)
+                }
             } else {
                 $lblInfo.Text = 'LightBurn pronto'
                 Reset-ParaManual
@@ -538,6 +693,9 @@ $miSom.Add_Click({
     if (-not $this.Checked) { try { $script:player.Stop() } catch { } }
 })
 
+$miTeste = $menu.Items.Add('Ouvir o alarme')
+$miTeste.Add_Click({ Play-Despertador $false })
+
 $miMon = $menu.Items.Add('Monitorar o LightBurn (avisa no fim do trabalho)')
 $miMon.CheckOnClick = $true
 $miMon.Checked = ([bool]$script:cfg.Monitorar -and $script:uiaOk)
@@ -554,6 +712,134 @@ $miMon.Add_Click({
         $script:lbRetry = Get-Date
     }
 })
+
+$script:msgCel = "Aviso no celular pelo app ntfy (gratis, nao precisa de cadastro):" + "`r`n`r`n" +
+    "1) instale o app ntfy no celular (Play Store ou App Store);" + "`r`n" +
+    "2) no app, toque em + e assine exatamente o topico abaixo;" + "`r`n" +
+    "3) clique OK aqui e um aviso de teste sera enviado." + "`r`n`r`n" +
+    "Para desligar o aviso, apague o texto e clique OK." + "`r`n`r`n" +
+    "Topico (guarde em segredo: quem souber recebe seus avisos):"
+
+function Show-TextosAviso {
+    $d = New-Object System.Windows.Forms.Form
+    $d.Text            = 'Texto do aviso no celular'
+    $d.FormBorderStyle = 'FixedDialog'
+    $d.MaximizeBox     = $false
+    $d.MinimizeBox     = $false
+    $d.StartPosition   = 'CenterScreen'
+    $d.Font            = New-Object System.Drawing.Font('Segoe UI', 9)
+
+    $y = 12
+    $dica = New-Object System.Windows.Forms.Label
+    $dica.Text = 'O titulo e a parte em negrito da notificacao; a mensagem vem logo abaixo.' + "`r`n" +
+                 'Escreva {tempo} onde quiser que apareca a duracao do trabalho.'
+    $dica.SetBounds(12, $y, 450, 34)
+    $d.Controls.Add($dica)
+    $y += 40
+
+    $grupos = @(
+        @{ Rotulo = 'Quando o trabalho termina';              T = 'TitFim';   M = 'TxtFim' },
+        @{ Rotulo = 'Quando o trabalho e interrompido (Stop)'; T = 'TitParou'; M = 'TxtParou' },
+        @{ Rotulo = 'Quando acaba o temporizador manual';      T = 'TitTempo'; M = 'TxtTempo' }
+    )
+    $caixas = @{}
+    foreach ($g in $grupos) {
+        $lb = New-Object System.Windows.Forms.Label
+        $lb.Text = $g.Rotulo
+        $lb.Font = New-Object System.Drawing.Font('Segoe UI', 9, [System.Drawing.FontStyle]::Bold)
+        $lb.SetBounds(12, $y, 450, 18)
+        $d.Controls.Add($lb)
+        $y += 22
+
+        foreach ($par in @(@('Titulo:', $g.T), @('Mensagem:', $g.M))) {
+            $l = New-Object System.Windows.Forms.Label
+            $l.Text = $par[0]
+            $l.SetBounds(20, ($y + 4), 76, 18)
+            $d.Controls.Add($l)
+            $c = New-Object System.Windows.Forms.TextBox
+            $c.SetBounds(100, $y, 362, 22)
+            $c.Text = [string]$script:cfg[$par[1]]
+            $d.Controls.Add($c)
+            $caixas[$par[1]] = $c
+            $y += 28
+        }
+        $y += 10
+    }
+
+    $y += 4
+    $bPad = New-Object System.Windows.Forms.Button
+    $bPad.Text = 'Restaurar padrao'
+    $bPad.SetBounds(12, $y, 120, 28)
+    $bPad.Add_Click({ foreach ($k in $script:msgPadrao.Keys) { $caixas[$k].Text = [string]$script:msgPadrao[$k] } })
+    $d.Controls.Add($bPad)
+
+    $bTeste = New-Object System.Windows.Forms.Button
+    $bTeste.Text = 'Enviar teste'
+    $bTeste.SetBounds(140, $y, 100, 28)
+    $bTeste.Add_Click({
+        if (-not $script:cfg.Celular) {
+            [System.Windows.Forms.MessageBox]::Show('Ligue antes o aviso no celular (engrenagem > Avisar no celular...).', 'Aviso no celular') | Out-Null
+            return
+        }
+        Send-Celular ($caixas['TitFim'].Text) (Expand-Msg ($caixas['TxtFim'].Text) '5:57')
+    })
+    $d.Controls.Add($bTeste)
+
+    $bOk = New-Object System.Windows.Forms.Button
+    $bOk.Text = 'OK'
+    $bOk.SetBounds(272, $y, 90, 28)
+    $bOk.DialogResult = [System.Windows.Forms.DialogResult]::OK
+    $d.Controls.Add($bOk)
+
+    $bCan = New-Object System.Windows.Forms.Button
+    $bCan.Text = 'Cancelar'
+    $bCan.SetBounds(372, $y, 90, 28)
+    $bCan.DialogResult = [System.Windows.Forms.DialogResult]::Cancel
+    $d.Controls.Add($bCan)
+
+    $d.AcceptButton = $bOk
+    $d.CancelButton = $bCan
+    $d.ClientSize = New-Object System.Drawing.Size(474, ($y + 42))
+
+    $r = $d.ShowDialog()
+    if ($r -eq [System.Windows.Forms.DialogResult]::OK) {
+        foreach ($k in $script:msgPadrao.Keys) {
+            $v = ([string]$caixas[$k].Text).Trim()
+            if (-not $v) { $v = [string]$script:msgPadrao[$k] }
+            $script:cfg[$k] = $v
+        }
+        Save-Configuracao
+        $lblInfo.Text = 'texto do aviso salvo'
+    }
+    $d.Dispose()
+}
+
+$miCel = $menu.Items.Add('Avisar no celular...')
+$miCel.Checked = ([bool]$script:cfg.Celular -and [string]$script:cfg.Topico -ne '')
+$miCel.Add_Click({
+    $atual = [string]$script:cfg.Topico
+    if (-not $atual) { $atual = New-TopicoAleatorio }
+    $v = [Microsoft.VisualBasic.Interaction]::InputBox($script:msgCel, 'Avisar no celular', $atual)
+    $v = ([string]$v).Trim()
+    $v = $v -replace '^https?://ntfy\.sh/', ''
+    $v = $v -replace '[^A-Za-z0-9_\-]', ''
+    if (-not $v) {
+        $script:cfg.Celular = $false
+        $this.Checked = $false
+        $lblInfo.Text = 'aviso no celular desligado'
+        Save-Configuracao
+        return
+    }
+    $script:cfg.Topico  = $v
+    $script:cfg.Celular = $true
+    $this.Checked = $true
+    Save-Configuracao
+    Send-Celular 'Temporizador do laser' 'Teste: o aviso do temporizador esta funcionando.'
+    $lblInfo.Text = 'aviso de teste enviado'
+})
+
+$miTxt = $menu.Items.Add('Texto do aviso...')
+$miTxt.Add_Click({ Show-TextosAviso })
 
 $menu.Items.Add('-') | Out-Null
 $miSair = $menu.Items.Add('Fechar')

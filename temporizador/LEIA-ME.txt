@@ -11,7 +11,8 @@ COMO USAR
   INICIAR            comeca a contagem; vira PAUSAR / CONTINUAR
   ZERAR              volta para a duracao escolhida
   Engrenagem         configuracao: opacidade (40% a 100%), sempre no topo,
-                     som do alarme, monitorar o LightBurn e fechar
+                     som do alarme, ouvir o alarme, monitorar o LightBurn,
+                     avisar no celular, texto do aviso e fechar
   X                  fecha
   Arrastar           clique no fundo ou no relogio e arraste para onde quiser
   Botao direito      abre o mesmo menu de configuracao
@@ -39,8 +40,48 @@ QUANDO O TEMPO ACABA
   contar para cima (+02:35 = terminou ha 2 min e 35 s). Clique em OK para
   parar o alarme.
 
+O ALARME
+  E um despertador de verdade: 3 grupos de 4 bipes, cada grupo mais alto
+  que o anterior (como o despertador do celular), repetindo sem parar ate
+  voce clicar em OK. O som e gerado pelo proprio programa (nao depende de
+  nenhum arquivo do Windows). Para ouvir sem esperar o alarme, use a
+  engrenagem > "Ouvir o alarme". Para desligar, desmarque "Som do alarme".
+
+AVISAR NO CELULAR
+  Engrenagem > "Avisar no celular...". Funciona pelo app ntfy, que e
+  gratuito e nao pede cadastro:
+    1) instale o app "ntfy" no celular (Play Store ou App Store);
+    2) abra a opcao no temporizador: ele sugere um topico (ex.:
+       laser-k7m2p9xq4t) - anote esse nome;
+    3) no app ntfy toque em + e assine exatamente esse topico;
+    4) clique OK no temporizador; chega um aviso de teste na hora.
+  Depois disso, todo fim de trabalho manda uma notificacao para o celular:
+    titulo:   O trabalho do laser acabou
+    mensagem: Durou 5:57.
+  Se voce apertar Stop no LightBurn, chega "O trabalho do laser parou".
+  Quando e so o temporizador manual que termina, chega "O tempo acabou".
+
+TEXTO DO AVISO (voce escolhe o que aparece)
+  Engrenagem > "Texto do aviso...". Abre uma janela com os tres casos
+  (trabalho terminou / trabalho interrompido / temporizador manual) e,
+  em cada um, duas linhas:
+    Titulo    - a parte em negrito, que voce le sem abrir a notificacao
+    Mensagem  - a linha de baixo
+  Escreva {tempo} onde quiser que apareca a duracao do trabalho. Ex.:
+    Titulo:   Acabou a gravacao!
+    Mensagem: O trabalho levou {tempo}. Pode abrir a tampa.
+  Se nao houver duracao para mostrar, a frase com {tempo} sai sozinha.
+  Botoes da janela: "Enviar teste" manda na hora para o celular (bom para
+  ver como ficou) e "Restaurar padrao" volta aos textos originais.
+  Pode usar acentos a vontade.
+  IMPORTANTE: no ntfy, quem souber o nome do topico recebe as mensagens.
+  Guarde o topico em segredo e nao use um nome obvio como "laser" ou seu
+  nome. O temporizador so envia o texto do aviso - nada mais.
+  Para desligar, abra a mesma opcao, apague o texto e clique OK.
+
 O QUE FICA SALVO
-  Posicao na tela, ultima duracao, som, opacidade e "sempre no topo"
+  Posicao na tela, ultima duracao, som, opacidade, "sempre no topo",
+  monitorar o LightBurn e o topico do aviso no celular
   em: %APPDATA%\TemporizadorFlutuante\config.json
 
 ATALHO NA AREA DE TRABALHO
