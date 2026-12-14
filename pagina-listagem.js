@@ -44,7 +44,7 @@ function linkDaPagina({ seletor, numero }) {
 }
 
 // Se não conseguir escolher a página, guarda uma cópia da listagem e uma imagem
-// em logs/ para mostrar exatamente o que o CMS exibia. Não muda o erro original.
+// em work/falhas-listagem/ (pasta ignorada pelo git) para mostrar exatamente o que o CMS exibia. Não muda o erro original.
 async function selecionarPaginaListagem(aba, numero) {
   try {
     await selecionarPagina(aba, numero);
@@ -58,7 +58,7 @@ async function guardarRetratoDaFalha(aba) {
   if (process.env.AUTOXS_SEM_RETRATO_FALHA === '1') return;
   const fs = require('fs');
   const path = require('path');
-  const pasta = path.join(__dirname, 'logs');
+  const pasta = path.join(__dirname, 'work', 'falhas-listagem');
   fs.mkdirSync(pasta, { recursive: true });
   const base = path.join(pasta, 'falha-pagina-' + new Date().toISOString().replace(/[:.]/g, '-'));
   fs.writeFileSync(base + '.html', await aba.content());
