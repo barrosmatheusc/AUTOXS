@@ -78,6 +78,23 @@ test('vai para a Página 2 pelo link quando o número está escondido', async ()
   }
 });
 
+test('espera o "Carregando..." da paginação sumir depois do Filtrar', async () => {
+  const navegador = await chromium.launch();
+  try {
+    const aba = await navegador.newPage();
+    // Como no CMS real: a paginação aparece primeiro só com "Carregando...".
+    await aba.setContent(`<div id="fila"></div><ul class="pagination"><li>Carregando...</li></ul>
+      <script>setTimeout(() => {
+        document.getElementById('fila').innerHTML = '<a href="/news/edit/1">Matéria 1</a>';
+        document.querySelector('.pagination').innerHTML = '<li class="active"><a href="#">1</a></li><li><a href="#">2</a></li>';
+      }, 3000);</script>`);
+    await selecionarPaginaListagem(aba, 1);
+    assert.equal(await aba.locator('a[href="/news/edit/1"]').count(), 1);
+  } finally {
+    await navegador.close();
+  }
+});
+
 test('o erro mostra como estava a paginação quando a página não existe', async () => {
   const navegador = await chromium.launch();
   try {
