@@ -15,12 +15,18 @@ function estadoListagem(entrada) {
   const estado = { pagina: atuais.length && atuais.every(n => n === atuais[0]) ? atuais[0] : null,
     paginacao: navegacoes.length > 0, carregando, assinatura: [...new Set(links)].sort().join('|') };
   if (typeof entrada === 'string') return estado;
+  // Listagem pronta: terminou de carregar e já mostra matérias ou a paginação.
+  if (entrada.pronta) return !estado.carregando && (estado.paginacao || estado.assinatura !== '');
   return estado.pagina === entrada.numero && !estado.carregando &&
     (entrada.mesmaPagina || estado.assinatura !== entrada.anterior);
 }
 
 async function selecionarPaginaListagem(aba, numero) {
   if (numero !== 1 && numero !== 2) throw new Error('Escolha Página 1 ou Página 2 antes de atualizar.');
+  // Depois do filtro o CMS lento ainda pode estar montando a fila: espera ela ficar pronta.
+  try {
+    await aba.waitForFunction(estadoListagem, {seletor:PAGINACAO, pronta:true}, {timeout:ESPERA_PAGINA});
+  } catch { /* segue com o estado atual */ }
   const antes = await aba.evaluate(estadoListagem, PAGINACAO);
   if (!antes.carregando && antes.pagina === numero) return;
   // Sem controles de paginação, a listagem oferece somente a primeira página.
