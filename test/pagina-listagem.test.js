@@ -3,6 +3,9 @@ const assert = require('node:assert');
 const { chromium } = require('playwright');
 const { selecionarPaginaListagem } = require('../pagina-listagem');
 
+// Nos testes, as falhas esperadas não precisam gravar retrato em logs/.
+process.env.AUTOXS_SEM_RETRATO_FALHA = '1';
+
 // Simula o CMS lento: logo após o filtro a fila ainda está carregando,
 // sem paginação; só depois de alguns segundos aparecem as matérias e a página 1.
 const HTML_LENTO = `
@@ -90,6 +93,21 @@ test('espera o "Carregando..." da paginação sumir depois do Filtrar', async ()
       }, 3000);</script>`);
     await selecionarPaginaListagem(aba, 1);
     assert.equal(await aba.locator('a[href="/news/edit/1"]').count(), 1);
+  } finally {
+    await navegador.close();
+  }
+});
+
+test('um "Carregando..." escondido na paginação não trava a escolha da página', async () => {
+  const navegador = await chromium.launch();
+  try {
+    const aba = await navegador.newPage();
+    await aba.setContent(`<a href="/news/edit/1">Matéria 1</a>
+      <div class="dataTables_paginate"><span style="display:none">Carregando...</span>
+      <ul><li class="active"><a href="#">1</a></li><li><a href="#">2</a></li></ul></div>`);
+    const inicio = Date.now();
+    await selecionarPaginaListagem(aba, 1);
+    assert.ok(Date.now() - inicio < 5000, 'não deveria esperar o aviso escondido');
   } finally {
     await navegador.close();
   }

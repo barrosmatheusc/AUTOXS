@@ -14,9 +14,10 @@ function estadoListagem(entrada) {
     .map(el => (el.textContent || el.getAttribute('aria-label') || '').trim())
     .map(texto => texto.match(/^(?:p[aá]gina\s*)?(\d+)(?:\s*\(.*\))?$/i)?.[1]).filter(Boolean).map(Number);
   // O CMS também escreve "Carregando..." dentro da paginação ou da tabela enquanto busca a fila.
-  const avisoCarregando = el => /carregando/i.test(el.textContent || '');
+  // innerText só traz o texto que aparece na tela: um aviso escondido não conta.
+  const avisoCarregando = el => /carregando/i.test(el.innerText || '');
   const carregando = [...document.querySelectorAll('.dataTables_processing, .dt-processing, table[aria-busy="true"]')].some(visivel) ||
-    navegacoes.some(avisoCarregando) ||
+    navegacoes.filter(visivel).some(avisoCarregando) ||
     [...document.querySelectorAll('tbody tr')].filter(visivel).some(linha => avisoCarregando(linha) && !linha.querySelector('a[href*="/news/edit"]'));
   const links = [...document.querySelectorAll('a[href]')].filter(visivel)
     .map(el => el.getAttribute('href')).filter(href => /\/news\/edit(?:\/|\?)/.test(href));
@@ -36,11 +37,36 @@ function linkDaPagina({ seletor, numero }) {
   const link = navegacoes.flatMap(el => [...el.querySelectorAll('a[href]')])
     .find(a => nome.test((a.textContent || '').trim()) || nome.test((a.getAttribute('aria-label') || '').trim()));
   const href = link && !/^(#|javascript:)/i.test(link.getAttribute('href')) ? link.href : null;
-  const resumo = navegacoes.map(el => (el.textContent || '').replace(/\s+/g, ' ').trim()).join(' | ').slice(0, 200);
+  const visivel = el => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+  const resumo = navegacoes.map(el => (visivel(el) ? '' : '(escondida) ') +
+    (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim()).join(' | ').slice(0, 200);
   return { href, resumo, endereco: location.href };
 }
 
+// Se não conseguir escolher a página, guarda uma cópia da listagem e uma imagem
+// em logs/ para mostrar exatamente o que o CMS exibia. Não muda o erro original.
 async function selecionarPaginaListagem(aba, numero) {
+  try {
+    await selecionarPagina(aba, numero);
+  } catch (erro) {
+    await guardarRetratoDaFalha(aba).catch(() => {});
+    throw erro;
+  }
+}
+
+async function guardarRetratoDaFalha(aba) {
+  if (process.env.AUTOXS_SEM_RETRATO_FALHA === '1') return;
+  const fs = require('fs');
+  const path = require('path');
+  const pasta = path.join(__dirname, 'logs');
+  fs.mkdirSync(pasta, { recursive: true });
+  const base = path.join(pasta, 'falha-pagina-' + new Date().toISOString().replace(/[:.]/g, '-'));
+  fs.writeFileSync(base + '.html', await aba.content());
+  await aba.screenshot({ path: base + '.png', fullPage: true, timeout: 15000 });
+  console.log('📸 Retrato da falha guardado em ' + base + '.html/.png');
+}
+
+async function selecionarPagina(aba, numero) {
   if (numero !== 1 && numero !== 2) throw new Error('Escolha Página 1 ou Página 2 antes de atualizar.');
   // Depois do filtro o CMS lento ainda pode estar montando a fila: espera ela ficar pronta.
   try {
