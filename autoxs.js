@@ -1217,6 +1217,17 @@ async function executar() {
 
     return true;
   }
+  // O CMS às vezes demora para responder: espera até 60 s e tenta mais uma vez.
+  async function abrirComPaciencia(page, url) {
+    try {
+      await page.goto(url, { waitUntil:'domcontentloaded', timeout:60000 });
+    } catch (erro) {
+      if (erro?.name !== 'TimeoutError') throw erro;
+      console.log('⏳ CMS lento, tentando abrir a listagem de novo…');
+      await page.goto(url, { waitUntil:'domcontentloaded', timeout:60000 });
+    }
+  }
+
   async function abrirListagem(page) {
 
     console.log('');
@@ -1224,13 +1235,7 @@ async function executar() {
       'Abrindo listagem...'
     );
 
-    await page.goto(
-      URL_NEWS,
-      {
-        waitUntil:
-          'domcontentloaded'
-      }
-    );
+    await abrirComPaciencia(page, URL_NEWS);
 
     await page.waitForTimeout(
       1500
@@ -1247,13 +1252,7 @@ async function executar() {
         .includes('/news')
     ) {
 
-      await page.goto(
-        URL_NEWS,
-        {
-          waitUntil:
-            'domcontentloaded'
-        }
-      );
+      await abrirComPaciencia(page, URL_NEWS);
 
       await page.waitForTimeout(
         1500

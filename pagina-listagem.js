@@ -1,4 +1,5 @@
 const PAGINACAO = '.pagination, .dataTables_paginate, .dt-paging, nav[aria-label*="pagina" i], nav[aria-label*="página" i]';
+const ESPERA_PAGINA = 45000;
 
 // Esta leitura também é usada durante a espera pela troca da listagem.
 function estadoListagem(entrada) {
@@ -36,9 +37,17 @@ async function selecionarPaginaListagem(aba, numero) {
   }
   await controle.click();
   // Confere o indicador da página e a renovação das matérias, inclusive em paginação AJAX.
+  // O CMS às vezes demora: espera mais e, se ainda não carregou, clica de novo uma vez.
+  const alvo = {seletor:PAGINACAO, numero, anterior:antes.assinatura, mesmaPagina:antes.pagina === numero};
   try {
-    await aba.waitForFunction(estadoListagem,
-      {seletor:PAGINACAO, numero, anterior:antes.assinatura, mesmaPagina:antes.pagina === numero}, {timeout:15000});
+    await aba.waitForFunction(estadoListagem, alvo, {timeout:ESPERA_PAGINA});
+    return;
+  } catch { /* segue para a segunda tentativa */ }
+  console.log('⏳ CMS lento, tentando abrir a página ' + numero + ' de novo…');
+  try {
+    const novo = controles.first();
+    if (await novo.count()) await novo.click({timeout:ESPERA_PAGINA});
+    await aba.waitForFunction(estadoListagem, alvo, {timeout:ESPERA_PAGINA});
   } catch {
     throw new Error('Não foi possível confirmar o carregamento da página ' + numero + '. Nenhuma matéria foi aberta.');
   }
