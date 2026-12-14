@@ -2,12 +2,14 @@ const PAGINACAO = '.pagination, .dataTables_paginate, .dt-paging, nav[aria-label
 const ESPERA_PAGINA = 45000;
 
 // Esta leitura também é usada durante a espera pela troca da listagem.
+// A página atual é lida mesmo quando os números estão escondidos: em janela
+// estreita o CMS troca "1 2 3" por "Anterior / Próxima" e esconde os números.
 function estadoListagem(entrada) {
   const seletor = typeof entrada === 'string' ? entrada : entrada.seletor;
   const visivel = el => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
-  const navegacoes = [...document.querySelectorAll(seletor)].filter(visivel);
+  const navegacoes = [...document.querySelectorAll(seletor)];
   const atuais = navegacoes.flatMap(el => [...el.querySelectorAll('[aria-current="page"], .active, .current')])
-    .filter(visivel).map(el => (el.textContent || el.getAttribute('aria-label') || '').trim())
+    .map(el => (el.textContent || el.getAttribute('aria-label') || '').trim())
     .map(texto => texto.match(/^(?:p[aá]gina\s*)?(\d+)(?:\s*\(.*\))?$/i)?.[1]).filter(Boolean).map(Number);
   const carregando = [...document.querySelectorAll('.dataTables_processing, .dt-processing, table[aria-busy="true"]')].some(visivel);
   const links = [...document.querySelectorAll('a[href]')].filter(visivel)
@@ -19,6 +21,17 @@ function estadoListagem(entrada) {
   if (entrada.pronta) return !estado.carregando && (estado.paginacao || estado.assinatura !== '');
   return estado.pagina === entrada.numero && !estado.carregando &&
     (entrada.mesmaPagina || estado.assinatura !== entrada.anterior);
+}
+
+// Endereço do link da página pedida, mesmo escondido, e um resumo da paginação para o log.
+function linkDaPagina({ seletor, numero }) {
+  const nome = new RegExp('^(?:p[aá]gina\\s*|go to page\\s*|page\\s*)?' + numero + '$', 'i');
+  const navegacoes = [...document.querySelectorAll(seletor)];
+  const link = navegacoes.flatMap(el => [...el.querySelectorAll('a[href]')])
+    .find(a => nome.test((a.textContent || '').trim()) || nome.test((a.getAttribute('aria-label') || '').trim()));
+  const href = link && !/^(#|javascript:)/i.test(link.getAttribute('href')) ? link.href : null;
+  const resumo = navegacoes.map(el => (el.textContent || '').replace(/\s+/g, ' ').trim()).join(' | ').slice(0, 200);
+  return { href, resumo, endereco: location.href };
 }
 
 async function selecionarPaginaListagem(aba, numero) {
@@ -36,7 +49,10 @@ async function selecionarPaginaListagem(aba, numero) {
   const controles = navegacao.locator('a, button, [role="button"]').filter({hasText:nome})
     .or(navegacao.getByRole('link', {name:nome}))
     .or(navegacao.getByRole('button', {name:nome})).filter({visible:true});
-  if (!await controles.count()) throw new Error('Página ' + numero + ' não está disponível na fila filtrada. Nenhuma matéria foi aberta.');
+  if (!await controles.count()) {
+    await abrirPorLink(aba, numero, antes);
+    return;
+  }
   const controle = controles.first();
   if (await controle.evaluate(el => el.matches(':disabled') || Boolean(el.closest('.disabled, [aria-disabled="true"]')))) {
     throw new Error('Página ' + numero + ' não está disponível para seleção. Nenhuma matéria foi aberta.');
@@ -54,6 +70,24 @@ async function selecionarPaginaListagem(aba, numero) {
     const novo = controles.first();
     if (await novo.count()) await novo.click({timeout:ESPERA_PAGINA});
     await aba.waitForFunction(estadoListagem, alvo, {timeout:ESPERA_PAGINA});
+  } catch {
+    throw new Error('Não foi possível confirmar o carregamento da página ' + numero + '. Nenhuma matéria foi aberta.');
+  }
+}
+
+// Quando o número da página está escondido (janela estreita), segue o link dele.
+async function abrirPorLink(aba, numero, antes) {
+  const { href, resumo, endereco } = await aba.evaluate(linkDaPagina, {seletor:PAGINACAO, numero});
+  if (!href) {
+    // Logo depois do filtro a fila está na primeira página, a não ser que o endereço diga outra.
+    const pedida = new URL(endereco).searchParams.get('page');
+    if (numero === 1 && !antes.carregando && antes.assinatura && (!pedida || pedida === '1')) return;
+    throw new Error('Página ' + numero + ' não está disponível na fila filtrada. Nenhuma matéria foi aberta. ' +
+      '[paginação: ' + (resumo || 'nenhuma') + ']');
+  }
+  await aba.goto(href, { waitUntil:'domcontentloaded', timeout:60000 });
+  try {
+    await aba.waitForFunction(estadoListagem, {seletor:PAGINACAO, numero, mesmaPagina:true}, {timeout:ESPERA_PAGINA});
   } catch {
     throw new Error('Não foi possível confirmar o carregamento da página ' + numero + '. Nenhuma matéria foi aberta.');
   }
