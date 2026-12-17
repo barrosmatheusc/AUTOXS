@@ -14,6 +14,49 @@ try {
     $script:uiaOk = $true
 } catch { }
 
+# saber se o LightBurn esta aberto como administrador: nesse caso o Windows
+# nao deixa um programa comum ler a janela dele
+$script:tokOk = $false
+try {
+    Add-Type -ErrorAction Stop -TypeDefinition @"
+using System; using System.Runtime.InteropServices;
+public static class TokLB {
+  [DllImport("kernel32.dll", SetLastError=true)] static extern IntPtr OpenProcess(uint a, bool i, int pid);
+  [DllImport("advapi32.dll", SetLastError=true)] static extern bool OpenProcessToken(IntPtr p, uint a, out IntPtr t);
+  [DllImport("advapi32.dll", SetLastError=true)] static extern bool GetTokenInformation(IntPtr t, int c, out uint info, int len, out int ret);
+  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+  public static int Elevado(int pid) {
+    IntPtr p = OpenProcess(0x1000, false, pid);
+    if (p == IntPtr.Zero) return -1;
+    IntPtr t;
+    if (!OpenProcessToken(p, 0x0008, out t)) { CloseHandle(p); return -1; }
+    uint e; int r;
+    bool ok = GetTokenInformation(t, 20, out e, 4, out r);
+    CloseHandle(t); CloseHandle(p);
+    if (!ok) return -1;
+    return e != 0 ? 1 : 0;
+  }
+}
+"@
+    $script:tokOk = $true
+} catch { }
+
+function Test-ProcessoElevado([int]$procId) {
+    if (-not $script:tokOk) { return $null }
+    try {
+        $r = [TokLB]::Elevado($procId)
+        if ($r -lt 0) { return $null }
+        return ($r -eq 1)
+    } catch { return $null }
+}
+
+function Test-SouAdmin {
+    try {
+        $wi = [Security.Principal.WindowsIdentity]::GetCurrent()
+        return (New-Object Security.Principal.WindowsPrincipal($wi)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    } catch { return $false }
+}
+
 # ---------------- configuracao salva ----------------
 $cfgDir  = Join-Path $env:APPDATA 'TemporizadorFlutuante'
 $cfgFile = Join-Path $cfgDir 'config.json'
@@ -70,6 +113,9 @@ $script:lbStatus = $null    # elemento do texto "Busy : 1:02 (4:55)"
 $script:lbVp     = $null    # ValuePattern do console
 $script:lbRetry  = Get-Date
 $script:lbTick   = 0
+$script:lbAdmin  = $false
+$script:reabrirAdmin = $false
+$script:meuArquivo   = $PSCommandPath
 $script:inJob    = $false
 $script:jobReal  = $false
 $script:jobStart = Get-Date
@@ -398,6 +444,7 @@ function Convert-ParaSegundos([string]$t) {
 function Connect-LightBurn {
     $script:lbStatus = $null
     $script:lbVp     = $null
+    $script:lbAdmin  = $false
     $proc = Get-Process -Name 'LightBurn' -ErrorAction SilentlyContinue | Select-Object -First 1
     if (-not $proc) { return }
     try {
@@ -406,16 +453,33 @@ function Connect-LightBurn {
         $cJan = New-Object System.Windows.Automation.PropertyCondition($AE::ProcessIdProperty, $proc.Id)
         $jan = $AE::RootElement.FindFirst($TS::Children, $cJan)
         if (-not $jan) { return }
+
+        # o nome interno mudou entre as versoes do LightBurn, entao aceita
+        # tanto o id conhecido quanto um texto que ja esteja escrito como estado
         $cTxt = New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text)
-        foreach ($t in $jan.FindAll($TS::Descendants, $cTxt)) {
-            if ($t.Current.AutomationId -like '*lsLaserStatus.lblStatus') { $script:lbStatus = $t; break }
+        $textos = $jan.FindAll($TS::Descendants, $cTxt)
+        foreach ($t in $textos) {
+            if ($t.Current.AutomationId -like '*lblStatus') { $script:lbStatus = $t; break }
         }
+        if (-not $script:lbStatus) {
+            foreach ($t in $textos) {
+                if ($t.Current.Name -match '^\s*(Busy|Ocupado|Ready|Pronto|Idle|Ocioso|Paused|Pausado)\b') { $script:lbStatus = $t; break }
+            }
+        }
+
         $cEd = New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit)
-        foreach ($e in $jan.FindAll($TS::Descendants, $cEd)) {
-            if ($e.Current.AutomationId -like '*teConsole') {
+        $edits = $jan.FindAll($TS::Descendants, $cEd)
+        foreach ($e in $edits) {
+            if ($e.Current.AutomationId -match '(?i)teConsole|console') {
                 $script:lbVp = $e.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
                 break
             }
+        }
+
+        # janela achada mas sem nenhum campo legivel: quase sempre e o LightBurn
+        # aberto como administrador, que o Windows esconde de um programa comum
+        if (-not $script:lbStatus -and $textos.Count -eq 0 -and $edits.Count -eq 0) {
+            if ((Test-ProcessoElevado $proc.Id) -eq $true -and -not (Test-SouAdmin)) { $script:lbAdmin = $true }
         }
     } catch { }
 }
@@ -442,7 +506,10 @@ function Update-LightBurn {
         Connect-LightBurn
         if (-not $script:lbStatus) {
             if ($script:state -eq 'lb') { Reset-ParaManual }
-            if ($script:state -ne 'esgotado') { $lblInfo.Text = 'LightBurn fechado' }
+            if ($script:state -ne 'esgotado') {
+                if ($script:lbAdmin) { $lblInfo.Text = 'LightBurn aberto como admin' }
+                else { $lblInfo.Text = 'LightBurn fechado' }
+            }
             return
         }
     }
@@ -713,6 +780,19 @@ $miMon.Add_Click({
     }
 })
 
+# o Windows nao deixa um programa comum ler a janela de um programa aberto como
+# administrador; nesse caso o temporizador precisa subir no mesmo nivel
+$miAdm = $menu.Items.Add('Reabrir como administrador')
+$miAdm.Enabled = (-not (Test-SouAdmin))
+$miAdm.Add_Click({
+    if (-not $script:meuArquivo) {
+        [System.Windows.Forms.MessageBox]::Show('Nao achei o arquivo do temporizador para reabrir.', 'Temporizador') | Out-Null
+        return
+    }
+    $script:reabrirAdmin = $true
+    $form.Close()
+})
+
 $script:msgCel = "Aviso no celular pelo app ntfy (gratis, nao precisa de cadastro):" + "`r`n`r`n" +
     "1) instale o app ntfy no celular (Play Store ou App Store);" + "`r`n" +
     "2) no app, toque em + e assine exatamente o topico abaixo;" + "`r`n" +
@@ -865,3 +945,13 @@ Update-Visor
 $form.Add_Shown({ $form.Activate() })
 [void]$form.ShowDialog()
 $form.Dispose()
+
+# pedido de reabrir como administrador: so depois de fechar, para a posicao e as
+# configuracoes ja estarem salvas quando a nova copia ler o arquivo
+if ($script:reabrirAdmin -and $script:meuArquivo) {
+    try {
+        Start-Process powershell -Verb RunAs -ArgumentList @(
+            '-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden',
+            '-File', ('"' + $script:meuArquivo + '"'))
+    } catch { }
+}

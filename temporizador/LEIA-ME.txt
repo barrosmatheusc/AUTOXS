@@ -12,7 +12,8 @@ COMO USAR
   ZERAR              volta para a duracao escolhida
   Engrenagem         configuracao: opacidade (40% a 100%), sempre no topo,
                      som do alarme, ouvir o alarme, monitorar o LightBurn,
-                     avisar no celular, texto do aviso e fechar
+                     avisar no celular, texto do aviso, reabrir como
+                     administrador e fechar
   X                  fecha
   Arrastar           clique no fundo ou no relogio e arraste para onde quiser
   Botao direito      abre o mesmo menu de configuracao
@@ -31,6 +32,17 @@ MONITOR DO LIGHTBURN (ligado por padrao)
       (so conta como trabalho o que comeca com previsao de 20 s ou mais).
   Nao precisa configurar nada no LightBurn: nada e enviado para ele, o
   temporizador so LE a janela. Para desligar, use a engrenagem.
+
+  SE O LIGHTBURN ABRE COMO ADMINISTRADOR
+  O Windows nao deixa um programa comum ler a janela de um programa aberto
+  como administrador. Quando isso acontece, o temporizador mostra
+  "LightBurn aberto como admin" no lugar do estado do laser. Duas saidas:
+    - abrir o LightBurn normal (clique duplo, sem "executar como
+      administrador"); ou
+    - subir o temporizador junto: engrenagem > "Reabrir como
+      administrador", ou abrir pelo atalho da area de trabalho, que ja
+      esta marcado para pedir administrador (aceite o aviso do Windows).
+  Nada muda no funcionamento; e so uma questao de nivel de permissao.
   Funciona bem em laser de diodo/GRBL, onde o LightBurn envia o trabalho
   comando por comando e sabe o andamento real. Em CO2 com controladora
   Ruida isso nao valeria, porque o arquivo vai inteiro para a controladora.
