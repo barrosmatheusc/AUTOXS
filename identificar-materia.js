@@ -458,6 +458,8 @@
     for (const campo of ['categoria', 'titulo', 'chapeu', 'bigode', 'redacao', 'autor', 'imagemNome', 'legendaImagem', 'creditoImagem', 'tags', 'portais']) {
       campos[campo] = removerEnfase(campos[campo]);
     }
+    // Intertítulos do corpo (linhas curtas sem ponto final) vão em negrito.
+    campos.redacao = negritarIntertitulos(campos.redacao);
     campos.chapeu = campos.chapeu.trim().toLocaleUpperCase('pt-BR');
     const tituloNormalizado = normalizarTitulo(campos.titulo, campos.bigode + '\n' + campos.redacao);
     if (tituloNormalizado !== campos.titulo) {
@@ -466,7 +468,30 @@
     }
     return { campos, origem };
   }
-  const api = { identificarMateria, horarioAtual, normalizarTextoCopiado, limparEstruturasCopiadas, removerMarcadoresEditoriais, removerEnfase, normalizarTitulo };
+  // INTERTÍTULOS EM NEGRITO (Adicionar Matérias).
+  // Linha curta no meio do texto, sem pontuação final, entre outros parágrafos:
+  // "Gestão e Política", "Sala do Empreendedor". Frases como "Confira os
+  // municípios contemplados no..." têm palavras demais e ficam como estão.
+  const MAX_PALAVRAS_INTERTITULO = 7;
+  const MAX_LETRAS_INTERTITULO = 60;
+  function eIntertitulo(linha) {
+    const texto = linha.trim();
+    if (!texto || texto.length > MAX_LETRAS_INTERTITULO) return false;
+    if (texto.split(/\s+/).length > MAX_PALAVRAS_INTERTITULO) return false;
+    if (/[.,;:!?…]["'”’)]?$/.test(texto)) return false;            // termina como frase
+    if (/[*#|[\]()]|https?:|^\s*(?:[-•–—]|\d+[.)ºª°])/.test(texto)) return false; // já formatada, lista, link
+    if (/^(?:foto|fotos|imagem|crédito|credito|fonte|com informações|leia (?:também|mais))\b/i.test(texto)) return false;
+    return /^[\p{Lu}]/u.test(texto);
+  }
+  function negritarIntertitulos(redacao) {
+    const linhas = String(redacao || '').split('\n');
+    const preenchidas = linhas.map((linha, i) => linha.trim() ? i : -1).filter(i => i >= 0);
+    if (preenchidas.length < 3) return redacao;
+    const primeira = preenchidas[0], ultima = preenchidas[preenchidas.length - 1];
+    return linhas.map((linha, i) => (i !== primeira && i !== ultima && eIntertitulo(linha))
+      ? linha.replace(/^(\s*)(.*?)(\s*)$/, '$1**$2**$3') : linha).join('\n');
+  }
+  const api = { identificarMateria, negritarIntertitulos, horarioAtual, normalizarTextoCopiado, limparEstruturasCopiadas, removerMarcadoresEditoriais, removerEnfase, normalizarTitulo };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.IdentificadorMateria = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1,4 +1,4 @@
-const { horarioAtual, limparEstruturasCopiadas, removerEnfase, normalizarTitulo } = require('./identificar-materia');
+const { horarioAtual, limparEstruturasCopiadas, removerEnfase, normalizarTitulo, negritarIntertitulos } = require('./identificar-materia');
 
 const nomesCampos = ['titulo', 'chapeu', 'bigode', 'autor', 'imagem', 'categoria', 'redacao'];
 const esquema = {
@@ -122,7 +122,7 @@ function reconstruir(linhas, dados) {
     campos.autor = ''; delete origem.autor;
   }
   campos.chapeu = campos.chapeu.toLocaleUpperCase('pt-BR');
-  campos.redacao = campos.redacao.replace(/\n{3,}/g, '\n\n').trim();
+  campos.redacao = negritarIntertitulos(campos.redacao.replace(/\n{3,}/g, '\n\n').trim());
   const tituloNormalizado = normalizarTitulo(campos.titulo, campos.bigode + '\n' + campos.redacao, dados.titulo_normalizado);
   if (tituloNormalizado !== campos.titulo) {
     campos.titulo = tituloNormalizado;
