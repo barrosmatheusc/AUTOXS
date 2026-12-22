@@ -273,3 +273,33 @@ test('reset do relatório pede confirmação, preserva os links e permite gerar 
     assert.equal(await pagina.locator('#copiar-relatorio').isDisabled(), false);
   });
 });
+
+test('Remover tudo pede confirmação, respeita o Cancelar e esvazia a Seleção de Links do dia', async () => {
+  await comPainel(async () => ({ url, titulo:'Título público' }), async ({ pagina, historico }) => {
+    await historico.registrar({ operacao:'adicionar', chave:'turno-1', titulo:'Matéria do turno das 13h',
+      situacao:'concluido', formaConclusao:'automatico', urlOriginal:url });
+    const manual = await historico.adicionarLinkManual({ url:url.replace('12345', '12346'), titulo:'Matéria incluída à mão' });
+    await historico.responsavel(manual.id, 'inicial-1');
+    // Recarrega pela data em vez de esperar o aviso do histórico: aqui o alvo é
+    // a remoção em lote, e a máquina carregada atrasa o aviso automático.
+    await pagina.locator('#data').dispatchEvent('change');
+    await pagina.getByRole('heading', { name:'Matéria do turno das 13h' }).waitFor();
+    await pagina.locator('#remover-tudo').waitFor({ state:'visible' });
+    await pagina.locator('#remover-tudo').click();
+    assert.match(await pagina.locator('#confirmar-remover-tudo').innerText(), /Tem certeza\? As 2 matérias saem/);
+    await pagina.locator('#confirmar-remover-tudo-nao').click();
+    assert.equal(await pagina.locator('#confirmar-remover-tudo').isVisible(), false);
+    assert.equal((await historico.consultar('2026-10-22')).compartilh.length, 2);
+    await pagina.locator('#remover-tudo').click();
+    await pagina.locator('#confirmar-remover-tudo-sim').click();
+    await pagina.waitForFunction(() => document.querySelector('#status')?.textContent.includes('2 matérias removidas'));
+    assert.equal(await pagina.locator('.materia').count(), 0);
+    assert.match(await pagina.locator('#lista').innerText(), /Nenhuma publicação confirmada/);
+    assert.equal(await pagina.locator('#remover-tudo').isVisible(), false);
+    assert.equal(await pagina.locator('#confirmar-remover-tudo').isVisible(), false);
+    const consulta = await historico.consultar('2026-10-22');
+    assert.equal(consulta.compartilh.length, 0);
+    assert.equal(consulta.registros.find(item => item.id === manual.id).responsavelId, 'inicial-1');
+    assert.doesNotMatch((await historico.relatorio('2026-10-22')).texto, new RegExp(url));
+  });
+});

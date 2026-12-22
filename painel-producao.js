@@ -261,6 +261,7 @@ function criarPainelProducao(context, historico, compartilhamento = null, buscad
           case 'relatorio': resultado = await historico.relatorio(entrada.data); break;
           case 'responsavel': resultado = await historico.responsavel(entrada.id, entrada.responsavelId ?? null); break;
           case 'removerDaSelecao': resultado = await historico.removerDaSelecao(entrada.id); break;
+          case 'limparSelecao': resultado = await historico.limparSelecao(entrada.data); break;
           case 'cadastrar': resultado = await historico.cadastrarResponsavel(entrada.nome); break;
           case 'editar': resultado = await historico.editarResponsavel(entrada.id, entrada.mudanca || {}); break;
           case 'removerResponsavel': resultado = await historico.removerResponsavel(entrada.id); break;

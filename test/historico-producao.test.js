@@ -17,6 +17,7 @@ async function comHistorico(executar) {
 
 const url1 = 'https://www.tribunadosertao.com.br/cidades/2026/10/15/1234-noticia-um';
 const url2 = 'https://www.tribunadosertao.com.br/politica/2026/10/15/1235-noticia-dois';
+const url3 = 'https://www.tribunadosertao.com.br/cidades/2026/10/16/1236-noticia-tres';
 
 test('remoção por ID retira matéria automática da Seleção e Relatório sem apagar produção ou título semelhante', async () => {
   await comHistorico(async ({ historico, arquivo }) => {
@@ -55,6 +56,33 @@ test('remoção de matéria manual mantém o registro original e não reaparece 
     assert.doesNotMatch((await reaberto.relatorio('2026-10-15')).texto, /1234-noticia-um/);
     assert.match((await reaberto.relatorio('2026-10-15')).texto, /1235-noticia-dois/);
     assert.equal((await reaberto.consultar('2026-10-15')).registros.find(item => item.id === manual.id).ocultoSelecao, true);
+  });
+});
+
+test('Remover tudo esvazia a Seleção da data escolhida sem tocar em outros dias nem na produção', async () => {
+  await comHistorico(async ({ historico, arquivo, avancar }) => {
+    const primeiro = await historico.registrar({ operacao:'adicionar', chave:'primeiro', titulo:'Notícia um',
+      situacao:'concluido', formaConclusao:'automatico', urlOriginal:url1 });
+    const manual = await historico.adicionarLinkManual({ url:url2, titulo:'Notícia dois' });
+    await historico.responsavel(primeiro.id, 'inicial-1');
+    await historico.responsavel(manual.id, 'inicial-2');
+    avancar('2026-10-16T15:00:00.000Z');
+    const outroDia = await historico.registrar({ operacao:'adicionar', chave:'outro-dia', titulo:'Notícia do dia seguinte',
+      situacao:'concluido', formaConclusao:'automatico', urlOriginal:url3 });
+    await assert.rejects(historico.limparSelecao('15/10/2026'), /data válida/);
+    assert.deepEqual(await historico.limparSelecao('2026-10-15'),
+      { data:'2026-10-15', removidas:2, ids:[primeiro.id, manual.id] });
+    const reaberto = criarHistoricoProducao(arquivo, () => new Date('2026-10-16T15:00:00.000Z'));
+    const consulta = await reaberto.consultar('2026-10-15');
+    assert.deepEqual(consulta.compartilh, []);
+    assert.equal(consulta.estatisticas.adicionadas, 1);
+    assert.equal(consulta.registros.find(item => item.id === primeiro.id).responsavelId, 'inicial-1');
+    const relatorio = await reaberto.relatorio('2026-10-15');
+    assert.doesNotMatch(relatorio.texto, /1234-noticia-um/);
+    assert.doesNotMatch(relatorio.texto, /1235-noticia-dois/);
+    assert.equal((await reaberto.materiasPorResponsavel('2026-10-15')).dia.total, 2);
+    assert.deepEqual((await reaberto.consultar('2026-10-16')).compartilh.map(item => item.id), [outroDia.id]);
+    await assert.rejects(reaberto.limparSelecao('2026-10-15'), /já está vazia/);
   });
 });
 

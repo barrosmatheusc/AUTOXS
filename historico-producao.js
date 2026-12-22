@@ -269,6 +269,25 @@ function criarHistoricoProducao(arquivo = path.join(__dirname, 'historico-autoxs
       return structuredClone(registro);
     });
   }
+  // Esvazia de uma vez a Seleção de Links da data escolhida. Na virada de turno
+  // os links do turno anterior já foram enviados e só se acumulam na lista de
+  // quem está entrando; remover um por um é trabalhoso. Como apaga vários
+  // registros de uma vez, grava um backup antes.
+  async function limparSelecao(data = dataLocal(agora())) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(data) || dataLocal(`${data}T12:00:00-03:00`) !== data) throw new Error('Escolha uma data válida.');
+    return alterar(estado => {
+      const instante = agora();
+      const alvos = estado.registros.filter(item => ['adicionar', 'linkManual'].includes(item.operacao) &&
+        item.situacao === 'concluido' && !item.ocultoSelecao &&
+        dataLocal(item.concluidoEm || item.criadoEm) === data);
+      if (!alvos.length) throw new Error('A Seleção de Links desta data já está vazia.');
+      for (const registro of alvos) {
+        registro.ocultoSelecao = true;
+        registro.atualizadoEm = instante;
+      }
+      return { data, removidas: alvos.length, ids: alvos.map(item => item.id) };
+    }, null, { backup: true });
+  }
   async function cadastrarResponsavel(nome) {
     const limpo = String(nome || '').replace(/\s+/g, ' ').trim();
     if (!limpo || limpo.length > 60) throw new Error('Digite um nome de até 60 caracteres.');
@@ -512,7 +531,7 @@ function criarHistoricoProducao(arquivo = path.join(__dirname, 'historico-autoxs
       return structuredClone(registro);
     }, sinal);
   }
-  return { registrar, adicionarLinkManual, responsavel, removerDaSelecao, cadastrarResponsavel, editarResponsavel, removerResponsavel, definirUrl, pendentesRecuperaveis,
+  return { registrar, adicionarLinkManual, responsavel, removerDaSelecao, limparSelecao, cadastrarResponsavel, editarResponsavel, removerResponsavel, definirUrl, pendentesRecuperaveis,
     definirUrlRecuperada, publicadas, aguardandoPublicacao, confirmarPublicacaoPorLink, definirUrlCompartilhamento, registrarMotivoLink,
     observar, consultar, materiasPorResponsavel, relatorio, compartilhavel, limparExpirados,
     exportarDadosHoje, preverImportacao, importarDadosHoje };
