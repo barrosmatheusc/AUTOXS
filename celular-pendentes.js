@@ -12,6 +12,17 @@ const CAMPOS = { chapeu:'#inp_hat, input[name="hat"]', titulo:'#inp_title, input
   bigode:'#inp_subtitle, input[name="subtitle"], textarea[name="subtitle"]', autor:'#inp_author, input[name="author"]' };
 const CATEGORIA = '#inp_category_id, select[name="category_id"]';
 
+// O registro técnico do navegador não ajuda quem está no celular.
+function mensagemSimples(erro) {
+  const texto = String(erro?.message || '');
+  if (!/Call log:|Timeout \d+ms|locator\.|page\.|\u001b/i.test(texto)) return texto || 'Não foi possível concluir.';
+  console.warn('[AUTOXS] Celular: ' + texto);
+  return 'O site demorou a responder no computador. Tente de novo.';
+}
+
+const ROTULOS = { escolherFoto:'Colocando a foto', enviarFoto:'Enviando a foto', salvar:'Salvando', enviar:'Enviando ao site' };
+const GUARDAR_AVISO = 5 * 60 * 1000;
+
 function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS }) {
   const ids = new WeakMap();
   const ocupadas = new WeakSet();
@@ -19,6 +30,10 @@ function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS }) 
   const creditos = new Map();
   const comFotoDoCelular = new WeakSet();
   let contador = 0;
+  // Fila: o celular pede e segue; o computador faz um trabalho por vez.
+  const trabalhos = new Map();
+  let corrente = Promise.resolve();
+  const naFila = id => trabalhos.get(id)?.faltam > 0;
 
   const permitida = aba => {
     try { return !aba.isClosed() && origens.includes(new URL(aba.url()).origin) &&
@@ -36,6 +51,11 @@ function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS }) 
     ocupadas.add(aba);
     try { return await tarefa(aba); } finally { ocupadas.delete(aba); }
   }
+
+  const usarLivre = (id, tarefa) => {
+    if (naFila(id)) throw new Error('O computador ainda está trabalhando nesta matéria. Siga para outra enquanto isso.');
+    return usar(id, tarefa);
+  };
 
   async function lerCampo(aba, seletor) {
     const campo = aba.locator(seletor);
@@ -87,19 +107,30 @@ function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS }) 
     else throw new Error('O editor da redação não foi encontrado.');
   }
 
-  return {
+  const acoes = {
     lembrarCredito(titulo, credito) { if (titulo && credito) creditos.set(titulo.trim(), credito.trim()); },
     async pendentes() {
       const materias = [];
       for (const aba of abas().filter(permitida)) {
+        const id = idDe(aba), trabalho = trabalhos.get(id);
+        // Não mexe na aba em que o computador está trabalhando.
+        if (naFila(id)) { materias.push({ id, titulo:trabalho.titulo, andamento:trabalho.rotulo }); continue; }
         const titulo = await lerTitulo(aba).catch(() => '');
         if (!titulo) continue;
         const estado = await situacao(aba).catch(erro => ({ faltaFoto:false, faltaChapeu:false, aviso:erro.message }));
-        materias.push({ id:idDe(aba), titulo, ...estado });
+        materias.push({ id, titulo, ...estado, falha:trabalho?.avisos.join(' ') || '' });
+      }
+      // Aba fechada antes de o trabalho terminar: avisa em vez de sumir.
+      for (const [id, trabalho] of trabalhos) {
+        if (naFila(id) || !trabalho.avisos.length || materias.some(m => m.id === id)) continue;
+        if (Date.now() - trabalho.fim > GUARDAR_AVISO) { trabalhos.delete(id); continue; }
+        materias.push({ id:null, titulo:trabalho.titulo, falha:trabalho.avisos.join(' ') });
       }
       return materias;
     },
-    materia:({ id }) => usar(id, async aba => {
+    materia:({ id }) => usarLivre(id, async aba => {
+      // Aberta de novo: o aviso da fila já foi visto.
+      trabalhos.delete(id);
       const estado = await situacao(aba);
       const resumo = await lerResumo(aba, { comFoto:!estado.faltaFoto && !estado.faltaChapeu });
       const destaque = aba.locator('form .card:has(button[data-type="image"]) img').first();
@@ -107,7 +138,7 @@ function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS }) 
       return { ...estado, ...resumo, foto,
         sugestoes:sugerirChapeus(resumo) };
     }),
-    fotos:({ id, termo, inicio }) => usar(id, aba => buscarFotos(aba, { termo, inicio })),
+    fotos:({ id, termo, inicio }) => usarLivre(id, aba => buscarFotos(aba, { termo, inicio })),
     escolherFoto:({ id, fotoId, nome }) => usar(id, async aba => {
       const resultado = await escolherFoto(aba, { fotoId, nome, credito:creditos.get(await lerTitulo(aba)) });
       comFotoDoCelular.add(aba);
@@ -165,6 +196,32 @@ function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS }) 
       return { enviada:true };
     })
   };
+
+  return { ...acoes,
+    ocupada:() => [...trabalhos.keys()].some(naFila),
+    fila:() => [...trabalhos].map(([id, t]) => [id, t.faltam, t.rotulo, t.fim].join(':')).join('|'),
+    async enfileirar(acao, pedido) {
+      const { id } = pedido;
+      let trabalho = trabalhos.get(id);
+      if (!naFila(id)) {
+        trabalho = { titulo:await usar(id, lerTitulo), faltam:0, rotulo:'Na fila', avisos:[], fim:0 };
+        if (naFila(id)) throw new Error('Esta matéria já está na fila.');
+        trabalhos.set(id, trabalho);
+      }
+      trabalho.faltam++;
+      corrente = corrente.then(async () => {
+        trabalho.rotulo = ROTULOS[acao];
+        try {
+          const { aviso } = await acoes[acao](pedido);
+          if (aviso) trabalho.avisos.push(aviso);
+        } catch (erro) { trabalho.avisos.push(mensagemSimples(erro)); }
+        trabalho.faltam--;
+        trabalho.rotulo = 'Na fila';
+        trabalho.fim = Date.now();
+      });
+      return {};
+    }
+  };
 }
 
-module.exports = { criarPendentes, ORIGENS };
+module.exports = { criarPendentes, mensagemSimples, ORIGENS };

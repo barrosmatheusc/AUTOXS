@@ -6,7 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { criarAcesso, criarCredencial } = require('./celular-acesso');
-const { criarPendentes } = require('./celular-pendentes');
+const { criarPendentes, mensagemSimples } = require('./celular-pendentes');
 const { identificarMateria } = require('./identificar-materia');
 const { assinaturaValida } = require('./foto-local');
 const { buscarInformacoesNaListagem } = require('./links-manuais');
@@ -90,9 +90,10 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
   }
 
   const acoes = {
-    async estado() { return { tarefas }; },
+    async estado() { return { tarefas, fila:pendentes.fila() }; },
     async atualizar({ pagina }) {
       if (pagina !== 1 && pagina !== 2) throw new Error('Escolha Página 1 ou Página 2.');
+      if (pendentes.ocupada()) throw new Error('O computador ainda está terminando as matérias da fila. Aguarde e tente de novo.');
       iniciarTarefa('atualizar', `Atualizar página ${pagina}`, async progresso => {
         const resumo = await atualizar(progresso, pagina, 'discreto');
         return `${resumo.enviadas} enviadas; ${resumo.pendentes} para conferir no computador.`;
@@ -119,14 +120,16 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
     async pendentes() { livre(); return { materias:await pendentes.pendentes() }; },
     async materia(pedido) { livre(); return pendentes.materia(pedido); },
     async fotos(pedido) { livre(); return pendentes.fotos(pedido); },
-    async escolherFoto(pedido) { livre(); return pendentes.escolherFoto(pedido); },
+    async escolherFoto(pedido) { livre(); return pendentes.enfileirar('escolherFoto', pedido); },
     async enviarFoto({ id, foto }) {
       livre();
       if (!foto) throw new Error('Escolha uma foto do celular.');
-      return pendentes.enviarFoto({ id, caminho:await guardarFoto(foto, pastaFotos) });
+      return pendentes.enfileirar('enviarFoto', { id, caminho:await guardarFoto(foto, pastaFotos) });
     },
     async salvar(pedido) { livre(); return pendentes.salvar(pedido); },
-    async enviar(pedido) { livre(); return pendentes.enviar(pedido); },
+    // O chapéu entra na fila atrás da foto; a revisão continua na hora.
+    async chapeu({ id, chapeu }) { livre(); return pendentes.enfileirar('salvar', { id, campos:{ chapeu } }); },
+    async enviar(pedido) { livre(); return pendentes.enfileirar('enviar', pedido); },
     async links() {
       const candidatos = await compartilhamento.consultarCandidatos();
       return { materias:candidatos.slice(0, 30).map(({ url, titulo, chapeu }) => ({ url, titulo, chapeu })) };
@@ -195,7 +198,7 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
       }
       responder(res, 200, { ok:true, ...await acoes[nome](pedido) });
     } catch (erro) {
-      responder(res, 400, { ok:false, mensagem:erro.message || 'Não foi possível concluir.' });
+      responder(res, 400, { ok:false, mensagem:mensagemSimples(erro) });
     }
   }
 

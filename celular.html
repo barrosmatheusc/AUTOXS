@@ -176,7 +176,9 @@ async function agir(botao, tarefa) {
 async function acompanhar() {
   if ($('#app').hidden || document.hidden) return;
   try {
-    const { tarefas } = await pedir('estado');
+    const { tarefas, fila } = await pedir('estado');
+    // A fila andou: atualiza a lista sem tirar a pessoa de onde está.
+    if (fila !== filaVista) { filaVista = fila; if (atual === null && !$('[data-aba=pendentes]').hidden) listarPendentes(true); }
     $('#tarefas').replaceChildren(...Object.values(tarefas).filter(Boolean).map(t => {
       const caixa = document.createElement('div'); caixa.className = 'cartao tarefa';
       if (t.ok === false) caixa.dataset.ok = 'false';
@@ -310,7 +312,7 @@ $('#carregar-links').onclick = e => agir(e.target, async () => {
 });
 
 // Pendentes: foto, depois chapéu, depois o resumo para enviar.
-let atual = null, dados = null, carregadas = 0, trabalhando = false;
+let filaVista = '', fotoNaFila = false, atual = null, dados = null, carregadas = 0, trabalhando = false;
 const estado = texto => { $('#p-estado').textContent = texto || ''; };
 function passo(nome) {
   for (const parte of document.querySelectorAll('[data-passo]')) parte.hidden = parte.dataset.passo !== nome;
@@ -323,16 +325,21 @@ async function executar(aviso, tarefa) {
   try { await tarefa(); } catch (erro) { estado(erro.message); }
   finally { trabalhando = false; }
 }
-async function listarPendentes() {
-  atual = null; $('#p-materia').hidden = true; $('#p-lista').hidden = false;
-  $('#p-lista').textContent = 'Procurando pendências…';
+// Volta à lista depois de mandar um trabalho para a fila do computador.
+async function deixarNaFila(mensagem) { await listarPendentes(); avisar(mensagem); }
+async function listarPendentes(discreto) {
+  if (discreto !== true) {
+    atual = null; $('#p-materia').hidden = true; $('#p-lista').hidden = false;
+    $('#p-lista').textContent = 'Procurando pendências…';
+  }
   try {
     const { materias } = await pedir('pendentes');
     $('#p-lista').replaceChildren(...materias.map(item => {
       const botao = document.createElement('button'); botao.textContent = item.titulo;
       const falta = document.createElement('small');
-      falta.textContent = [item.faltaFoto && 'Falta foto', item.faltaChapeu && 'Falta chapéu', item.aviso].filter(Boolean).join(' · ') || 'Pronta para conferir e enviar';
+      falta.textContent = item.andamento ? '⏳ ' + item.andamento + '…' : [item.falha && '⚠️ ' + item.falha, item.faltaFoto && 'Falta foto', item.faltaChapeu && 'Falta chapéu', item.aviso, item.id === null && 'A aba foi fechada no computador'].filter(Boolean).join(' · ') || 'Pronta para conferir e enviar';
       botao.append(falta);
+      botao.disabled = Boolean(item.andamento) || item.id === null;
       botao.onclick = () => {
         atual = item.id; $('#p-lista').hidden = true; $('#p-materia').hidden = false;
         $('#p-titulo').textContent = item.titulo; passo('');
@@ -341,11 +348,12 @@ async function listarPendentes() {
       return botao;
     }));
     if (!materias.length) $('#p-lista').textContent = 'Nenhuma matéria pendente.';
-  } catch (erro) { $('#p-lista').textContent = erro.message; }
+  } catch (erro) { if (discreto !== true) $('#p-lista').textContent = erro.message; }
 }
 // Lê a matéria no computador e mostra o próximo passo que falta.
 async function seguir(mensagem) {
   dados = await pedir('materia', { id:atual });
+  fotoNaFila = false;
   $('#p-titulo').textContent = dados.titulo;
   if (dados.faltaFoto) { passo('foto'); await buscar(); }
   else if (dados.faltaChapeu) mostrarChapeu();
@@ -378,6 +386,13 @@ function mostrarResumo() {
   $('#r-autor').textContent = [dados.autor && 'Autor: ' + dados.autor, dados.categoria && 'Categoria: ' + dados.categoria].filter(Boolean).join(' · ');
   passo('resumo');
 }
+// A foto fica com o computador; se faltar chapéu, já dá para escolher.
+async function depoisDaFoto() {
+  fotoNaFila = true;
+  if (!dados.faltaChapeu) return deixarNaFila('📥 Foto na fila do computador. Pode seguir para outra matéria.');
+  mostrarChapeu(); scrollTo(0, 0);
+  estado('📥 Foto na fila do computador. Escolha o chapéu ou volte para outra matéria.');
+}
 async function buscar(termo, inicio = 0) {
   if (!inicio) { $('#fotos-grade').replaceChildren(); $('#fotos-mais').hidden = true; carregadas = 0; }
   estado('Pesquisando no banco de imagens…');
@@ -390,9 +405,9 @@ async function buscar(termo, inicio = 0) {
     else { imagem.className = 'sem-previa'; imagem.textContent = 'Sem prévia'; }
     const legenda = document.createElement('span'); legenda.className = 'legenda'; legenda.textContent = foto.nome;
     botao.append(imagem, legenda);
-    botao.onclick = () => executar('Colocando a foto e a legenda…', async () => {
-      const escolha = await pedir('escolherFoto', { id:atual, fotoId:foto.id, nome:foto.nome });
-      await seguir(escolha.aviso || '✅ Foto escolhida.');
+    botao.onclick = () => executar('Mandando para o computador…', async () => {
+      await pedir('escolherFoto', { id:atual, fotoId:foto.id, nome:foto.nome });
+      await depoisDaFoto();
     });
     return botao;
   }));
@@ -406,10 +421,10 @@ $('#fotos-enviar').onclick = () => $('#fotos-arquivo').click();
 $('#fotos-arquivo').onchange = () => {
   const arquivo = $('#fotos-arquivo').files[0];
   if (!arquivo) return;
-  executar('Enviando a foto para o banco do site…', async () => {
+  executar('Mandando a foto para o computador…', async () => {
     try {
-      const envio = await pedir('enviarFoto', { id:atual, foto:await lerFoto(arquivo) });
-      await seguir(envio.aviso || '✅ Foto enviada ao banco e colocada na matéria.');
+      await pedir('enviarFoto', { id:atual, foto:await lerFoto(arquivo) });
+      await depoisDaFoto();
     } finally { $('#fotos-arquivo').value = ''; }
   });
 };
@@ -417,7 +432,11 @@ $('#fotos-form').onsubmit = e => { e.preventDefault(); executar('', () => buscar
 $('#fotos-mais').onclick = () => executar('', () => buscar($('#fotos-termo').value, carregadas));
 document.querySelector('[data-passo=chapeu]').onsubmit = e => {
   e.preventDefault();
-  executar('Salvando o chapéu…', async () => { await pedir('salvar', { id:atual, campos:{ chapeu:$('#p-chapeu').value } }); await seguir(); });
+  executar('Salvando o chapéu…', async () => {
+    if (!fotoNaFila) { await pedir('salvar', { id:atual, campos:{ chapeu:$('#p-chapeu').value } }); return seguir(); }
+    await pedir('chapeu', { id:atual, chapeu:$('#p-chapeu').value });
+    await deixarNaFila('📥 Chapéu na fila do computador. Depois confira e envie por aqui.');
+  });
 };
 $('#r-revisar').onclick = () => {
   $('#e-categoria').replaceChildren(new Option('Sem alterar', ''), ...dados.categorias.map(n => new Option(n, n)));
@@ -439,12 +458,11 @@ document.querySelector('[data-passo=revisar]').onsubmit = e => {
   });
 };
 $('#e-foto').onclick = () => executar('', async () => { passo('foto'); await buscar(); });
-$('#r-enviar').onclick = () => executar('Enviando ao site…', async () => {
+$('#r-enviar').onclick = () => executar('Mandando para o computador…', async () => {
   $('#r-enviar').disabled = true;
   try {
     await pedir('enviar', { id:atual, versao:dados.versao });
-    await listarPendentes();
-    avisar('✅ Matéria enviada ao site.');
+    await deixarNaFila('📥 Envio na fila do computador. A matéria sai da lista quando o site confirmar.');
   } finally { $('#r-enviar').disabled = false; }
 });
 

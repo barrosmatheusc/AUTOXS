@@ -53,7 +53,8 @@ async function buscarFotos(aba, { termo, inicio = 0 } = {}) {
   if (!acervo.ok) throw new Error(acervo.mensagem);
   // 100 por página, como na busca do computador.
   const exibir = acervo.dialog.locator('select[name$="_length"], .dataTables_length select, .dt-length select').filter({ visible:true });
-  if (await exibir.count() === 1) await exibir.selectOption({ label:'100' }).catch(() => {});
+  // Repetir a opção já marcada faria o site buscar tudo outra vez.
+  if (await exibir.count() === 1 && await exibir.inputValue() !== '100') await exibir.selectOption({ label:'100' }).catch(() => {});
   const usado = typeof termo === 'string' ? termo : extrairTermoBusca(titulo);
   const lista = await listarFotosAcervo(aba, usado);
   if (!lista.ok) throw new Error(lista.mensagem);

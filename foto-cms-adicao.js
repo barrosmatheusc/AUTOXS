@@ -136,12 +136,22 @@ async function localizarCartaoPorId(dialog,id,nome='') {
   return await cartao.count()===1 ? (typeof cartao.first==='function'?cartao.first():cartao) : null;
 }
 
+// O painel "Sugestões de busca" flutua sobre a galeria e pode cobrir a foto.
+async function clicarSobAjuda(dialog, alvo) {
+  const ajuda=dialog.locator('#manual-ajuda-fotos');
+  const deixarPassar=valor=>typeof ajuda.evaluateAll==='function'
+    ? ajuda.evaluateAll((paineis,v)=>paineis.forEach(p=>{p.style.pointerEvents=v;}),valor).catch(()=>{}) : null;
+  await deixarPassar('none');
+  try { await alvo.click({timeout:ESPERA}); }
+  finally { await deixarPassar(''); }
+}
+
 async function selecionarPorId(aba, dialog, id, {nome=''}={}) {
   if (!/^\d+$/.test(String(id||''))) return falha('localizar-imagem','O ID da fotografia não é válido.');
   const cartao=await localizarCartaoPorId(dialog,id,nome);
   if (!cartao) return falha('localizar-imagem',`A mídia ${id} não ficou única no banco de imagens.`);
   const anterior=await lerImageId(aba);
-  await cartao.locator('img').first().click({timeout:ESPERA});
+  await clicarSobAjuda(dialog,cartao.locator('img').first());
   await dialog.waitFor({state:'hidden',timeout:ESPERA}).catch(()=>{});
   const final=await lerImageId(aba);
   if (!final || final!==String(id)) return falha('confirmar-imagem',`O formulário não confirmou o image_id ${id}.`,{imageId:final,anterior});

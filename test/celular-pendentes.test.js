@@ -1,7 +1,11 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
 const { chromium } = require('playwright');
-const { criarPendentes } = require('../celular-pendentes');
+const { criarControleCelular } = require('../celular');
+const { criarPendentes, mensagemSimples } = require('../celular-pendentes');
 
 test('o celular resolve a pendência e só envia o que mostrou no resumo', async t => {
   const navegador = await chromium.launch({ channel:'msedge', headless:true }); t.after(() => navegador.close());
@@ -70,4 +74,87 @@ test('o resumo mostra legenda e crédito da foto sem salvar, e a revisão corrig
   assert.equal(salvamentos, 1);
   assert.deepEqual(await pendentes.enviar({ id, versao:depois.versao }), { enviada:true });
   assert.equal(await aba.evaluate(() => Boolean(window.apagou)), false);
+});
+
+// Duas matérias sem foto; o painel de sugestões cobre a galeria, como no site.
+const paginaSemFoto = titulo => `<!doctype html><meta charset="utf-8">
+  <form><input id="inp_title" value="${titulo}"><input id="inp_hat" value=""><textarea id="inp_text">Texto da economia e dos juros.</textarea>
+  <input name="image_id" value=""><div class="card"><button type="button" data-type="image">Editar</button></div></form>
+  <button type="button" id="mais">+</button><button type="button">+</button>
+  <div role="dialog" aria-label="Imagem de Destaque" hidden><div id="system_datatable_wrapper"><div class="dataTables_filter"><input></div></div>
+    <article class="dt-card-item" data-id="7"><span class="card-title-item">foto7.jpg</span><img width="80" height="60"></article>
+    <div id="manual-ajuda-fotos" style="position:fixed;inset:0;z-index:9"></div></div>
+  <div id="inpModalImagemBox" hidden><button class="btn-close"></button><input id="inpModalImagemBoxLegenda"><input id="inpModalImagemBoxCreditos"><input id="inpModalImagemBoxUpdateGlobal" type="checkbox"><button class="btn-success">Salvar</button></div>
+  <script>const banco=document.querySelector('[role=dialog]'),m=document.querySelector('#inpModalImagemBox');
+  document.querySelector('#mais').onclick=()=>banco.hidden=false;
+  document.querySelector('article img').onclick=()=>{document.querySelector('[name=image_id]').value=7;banco.hidden=true;};
+  document.querySelector('[data-type=image]').onclick=()=>m.hidden=false;m.querySelector('.btn-close').onclick=()=>m.hidden=true;
+  m.querySelector('.btn-success').onclick=async()=>{await fetch('/images/save',{method:'POST'});m.hidden=true;};</script>`;
+
+test('o celular escolhe as fotos em sequência e o computador faz a fila sozinho', async t => {
+  const navegador = await chromium.launch({ channel:'msedge', headless:true }); t.after(() => navegador.close());
+  const contexto = await navegador.newContext();
+  let liberar; const travado = new Promise(pronto => { liberar = pronto; });
+  await contexto.route('http://manual.test/**', async rota => {
+    const caminho = new URL(rota.request().url()).pathname;
+    if (caminho === '/images/save') { await travado; return rota.fulfill({ body:'{}' }); }
+    return rota.fulfill({ contentType:'text/html', body:paginaSemFoto(caminho.endsWith('1') ? 'Primeira' : 'Segunda') });
+  });
+  const abas = [await contexto.newPage(), await contexto.newPage()];
+  await abas[0].goto('http://manual.test/news/edit/1'); await abas[1].goto('http://manual.test/news/edit/2');
+  const pasta = await fs.mkdtemp(path.join(os.tmpdir(), 'autoxs-fila-')); t.after(() => fs.rm(pasta, { recursive:true, force:true }));
+  let atualizacoes = 0;
+  const controle = criarControleCelular({ arquivo:path.join(pasta, 'c.json'), porta:0, endereco:'127.0.0.1', pastaFotos:pasta, soTailscale:false,
+    abas:() => abas, origens:['http://manual.test'], atualizar:async () => { atualizacoes++; return { enviadas:0, pendentes:0 }; },
+    enviar:async () => ({}), compartilhamento:{}, reiniciar:() => {}, enviarPagina:async aba => { await aba.close(); return true; },
+    lerSituacao:async p => ({ temChapeu:Boolean(await p.locator('#inp_hat').inputValue()), temImagem:Boolean(await p.locator('[name=image_id]').inputValue()) }) });
+  t.after(() => controle.encerrar());
+  await controle.definirAcesso({ usuario:'redacao', senha:'senha-de-teste-123' });
+  const porta = new URL((await controle.ligar()).enderecos[0].url).port;
+  const celular = await navegador.newPage({ viewport:{ width:390, height:800 } });
+  celular.on('dialog', d => d.accept());
+  await celular.goto(`http://127.0.0.1:${porta}/`);
+  await celular.locator('#usuario').fill('redacao'); await celular.locator('#senha').fill('senha-de-teste-123'); await celular.keyboard.press('Enter');
+  await celular.locator('[data-ir=pendentes]').click();
+  const item = nome => celular.locator('#p-lista button').filter({ hasText:nome });
+  for (const nome of ['Primeira', 'Segunda']) {
+    await item(nome).click();
+    await celular.locator('#fotos-grade button').click();
+    await celular.locator('#p-chapeu').fill('economia');
+    await celular.getByRole('button', { name:'Usar este chapéu' }).click();
+    await item(nome).filter({ hasText:'⏳' }).waitFor();
+  }
+  // As duas foram pedidas com a primeira ainda em andamento.
+  assert.equal(await item('Primeira').isDisabled(), true);
+  assert.equal(await abas[1].locator('[name=image_id]').inputValue(), '');
+  await celular.locator('[data-ir=atualizar]').click();
+  await celular.locator('[data-pagina="1"]').click();
+  await celular.waitForFunction(() => /fila/.test(document.querySelector('#aviso').textContent));
+  assert.equal(atualizacoes, 0);
+  await celular.locator('[data-ir=pendentes]').click();
+  liberar();
+  // A lista se atualiza sozinha quando a fila anda.
+  for (const nome of ['Primeira', 'Segunda']) await item(nome).filter({ hasText:'Pronta para conferir' }).waitFor({ timeout:15000 });
+  for (const aba of abas) assert.deepEqual([await aba.locator('[name=image_id]').inputValue(), await aba.locator('#inp_hat').inputValue()], ['7', 'ECONOMIA']);
+  await item('Primeira').click();
+  await celular.locator('#r-enviar').click();
+  await item('Primeira').waitFor({ state:'detached', timeout:15000 });
+  assert.equal(await item('Segunda').count(), 1);
+});
+
+test('falha na fila aparece na lista, sem texto técnico, e não trava as próximas', async t => {
+  const navegador = await chromium.launch({ channel:'msedge', headless:true }); t.after(() => navegador.close());
+  const aba = await navegador.newPage();
+  await aba.route('http://manual.test/**', rota => rota.fulfill({ contentType:'text/html', body:paginaSemFoto('Primeira') }));
+  await aba.goto('http://manual.test/news/edit/1');
+  const pendentes = criarPendentes({ abas:() => [aba], origens:['http://manual.test'], enviarPagina:async () => true,
+    lerSituacao:async () => ({ temChapeu:false, temImagem:true }) });
+  const [{ id }] = await pendentes.pendentes();
+  await pendentes.enfileirar('enviar', { id, versao:'x' });
+  await pendentes.enfileirar('salvar', { id, campos:{ chapeu:'mundo' } });
+  await assert.rejects(async () => pendentes.materia({ id }), /ainda está trabalhando/);
+  while (pendentes.ocupada()) await new Promise(r => setTimeout(r, 50));
+  assert.match((await pendentes.pendentes())[0].falha, /Ainda falta/);
+  assert.equal(await aba.locator('#inp_hat').inputValue(), 'MUNDO');
+  assert.doesNotMatch(mensagemSimples(new Error('locator.click: Timeout 20000ms exceeded.\nCall log:\n - waiting')), /locator|Call/);
 });
