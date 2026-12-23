@@ -7,6 +7,7 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { criarAcesso, criarCredencial } = require('./celular-acesso');
 const { criarPendentes, mensagemSimples } = require('./celular-pendentes');
+const { buscarFotos } = require('./celular-fotos');
 const { identificarMateria } = require('./identificar-materia');
 const { assinaturaValida } = require('./foto-local');
 const { buscarInformacoesNaListagem } = require('./links-manuais');
@@ -56,7 +57,7 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
   pastaFotos = path.join(os.tmpdir(), 'autoxs-celular'),
   // No PC na nuvem a porta não pode ficar aberta para a internet.
   soTailscale = process.env.AUTOXS_CELULAR_SO_TAILSCALE === '1', redes = enderecosDaRede,
-  esperaRede = 10000, abas = () => [], lerSituacao, enviarPagina, origens }) {
+  esperaRede = 10000, abas = () => [], lerSituacao, enviarPagina, origens, seletorFotos = null }) {
   let repeticao = null;
   let servidores = [];
   let portaAtiva = porta;
@@ -92,7 +93,7 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
   const acoes = {
     async estado() {
       const nova = tarefas.preencher;
-      if (nova?.materiaId && pendentes.foiEnviada(nova.materiaId)) nova.resultado = 'Enviada ao site.';
+      if (nova?.materiaId && pendentes.foiEnviada(nova.materiaId)) Object.assign(nova, { enviada:true, resultado:'Enviada ao site.' });
       return { tarefas, fila:pendentes.fila() };
     },
     async atualizar({ pagina }) {
@@ -107,9 +108,17 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
     },
     async identificar({ texto }) { return identificarMateria(texto); },
     async categorias() { return { categorias:await enviar.listarCategorias('celular') }; },
-    async preencher({ id, campos, foto }) {
+    // Banco de imagens antes de preencher, numa aba só para a consulta.
+    async fotosNovas({ titulo, termo, inicio }) {
+      if (!seletorFotos) throw new Error('Reinicie o AutoXS para pesquisar fotos por aqui.');
+      if (!String(titulo || '').trim()) throw new Error('Preencha o título antes de pesquisar a foto.');
+      return seletorFotos.usar(aba => buscarFotos(aba, { titulo, termo, inicio }));
+    },
+    async preencher({ id, campos, foto, fotoBanco }) {
+      if (fotoBanco && !/^\d+$/.test(String(fotoBanco.id))) throw new Error('Escolha a foto do banco outra vez.');
       const fotoCaminho = await guardarFoto(foto, pastaFotos);
       iniciarTarefa('preencher', `Preencher: ${String(campos?.titulo || 'matéria').slice(0, 80)}`, async progresso => {
+        tarefas.preencher.pedido = id;
         pendentes.lembrarCredito(campos?.titulo, campos?.creditoImagem);
         // Sem foto anexada, não fica esperando a escolha no computador: ela é
         // feita na tela Pendentes do celular.
@@ -117,12 +126,13 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
         const aoAbrir = aberta => { aba = aberta; materiaId = pendentes.comecarPreenchimento(aba, String(campos?.titulo || 'Matéria')); };
         try {
           const resultado = await enviar({ aoAbrir, espaco:'celular', id:id || randomUUID(), campos, semEsperaDeFoto:true,
-            ...(fotoCaminho ? { fotoCaminho, fotoEscolhida:true, fotoNome:path.basename(fotoCaminho) } : {}) }, progresso);
-          const semFoto = fotoCaminho && resultado.foto?.estado !== 'foto-e-metadados-confirmados' &&
+            ...(fotoCaminho ? { fotoCaminho, fotoEscolhida:true, fotoNome:path.basename(fotoCaminho) } : {}),
+            ...(!fotoCaminho && fotoBanco ? { fotoEscolhida:true, fotoBanco:{ id:String(fotoBanco.id), nome:String(fotoBanco.nome || '') } } : {}) }, progresso);
+          const semFoto = (fotoCaminho || fotoBanco) && resultado.foto?.estado !== 'foto-e-metadados-confirmados' &&
             resultado.foto?.estado !== 'foto-confirmada-metadados-pendentes';
           completo = true;
           tarefas.preencher.materiaId = materiaId;
-          return ['Formulário preenchido.', semFoto ? 'A foto não entrou: toque na matéria para mandar outra vez.' : 'Confira e envie.',
+          return ['Formulário preenchido.', semFoto ? 'A foto não entrou: toque na matéria para escolher outra vez.' : 'Confira e envie.',
             ...(resultado.avisos || [])].join(' ');
         } finally { if (aba) pendentes.terminarPreenchimento(aba, completo); }
       });

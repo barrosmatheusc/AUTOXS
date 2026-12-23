@@ -417,7 +417,11 @@ function criarPreparadorFotos(preferenciasLocais, { permitirMetadados = true } =
     // A foto anexada pelo operador vale mais que a foto padrão da cidade.
     const padrao=entrada.fotoEscolhida ? null : localizarFotoClima(preferencias,campos);
     let selecao;
-    if (padrao) {
+    if (entrada.fotoBanco) {
+      await log('Selecionando a fotografia escolhida no banco de imagens…');
+      const acervo=await abrirAcervo(aba); if(!acervo.ok) return {estado:'foto-pendente',avisos:[acervo.mensagem]};
+      selecao=await selecionarPorId(aba,acervo.dialog,entrada.fotoBanco.id,{nome:entrada.fotoBanco.nome});
+    } else if (padrao) {
       await log(`Selecionando fotografia padrão de ${padrao.cidade}…`);
       const acervo=await abrirAcervo(aba); if(!acervo.ok) return {estado:'foto-pendente',avisos:[acervo.mensagem]};
       selecao=await selecionarPorId(aba,acervo.dialog,padrao.id,{nome:padrao.nome});
@@ -463,7 +467,7 @@ function criarPreparadorFotos(preferenciasLocais, { permitirMetadados = true } =
 }
 
 function criarSeletorFotosCms({criarAba,garantirLogin}) {
-  let aba=null;
+  let aba=null, fila=Promise.resolve();
   async function obterAba() {
     if (!aba || aba.isClosed()) aba=await criarAba();
     if (!aba.url().startsWith(URL_ADICIONAR)) {
@@ -475,6 +479,12 @@ function criarSeletorFotosCms({criarAba,garantirLogin}) {
     return aba;
   }
   return {
+    // Uma consulta por vez: todas usam a mesma aba.
+    usar(tarefa) {
+      const consulta=fila.then(async()=>tarefa(await obterAba()));
+      fila=consulta.catch(()=>{});
+      return consulta;
+    },
     async buscar(termo) { return listarFotosAcervo(await obterAba(),termo); },
     async encerrar() { if (aba && !aba.isClosed()) await aba.close().catch(()=>{}); aba=null; }
   };

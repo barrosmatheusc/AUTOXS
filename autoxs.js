@@ -1597,7 +1597,8 @@ async function executar() {
     compartilhamento, reiniciar:() => process.emit('autoxs:reiniciar'),
     abas:() => [context, ...contextosDiscretos].flatMap(contexto => contexto.pages()),
     lerSituacao:lerPendencias,
-    enviarPagina:(aba, informar) => enviarMateria(aba, false, informar) });
+    enviarPagina:(aba, informar) => enviarMateria(aba, false, informar),
+    seletorFotos:criarSeletorFotosCms({ criarAba:() => janelaAdicao.newPage(), garantirLogin }) });
   context.on('close', () => { void controleCelular.encerrar(); });
   await criarPainelManual(context, atualizarMaterias, envioAoSite,
   janelaAdicao, historico, compartilhamento, buscadorLinks, undefined, undefined, integracaoLocal, seletorFotosCms, controleCelular);

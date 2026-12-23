@@ -50,6 +50,8 @@ h2 { font-size: 18px; margin: 14px 0 8px; }
 #fotos-grade img { display: block; object-fit: cover; object-position: center 25%; }
 #fotos-grade .sem-previa { display: grid; place-items: center; color: #8fa99b; }
 #fotos-grade .legenda { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; width: 100%; height: 2.6em; margin: 5px 0 1px; overflow-wrap: anywhere; }
+#n-foto { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; font-size: 14px; overflow-wrap: anywhere; }
+#n-foto img { width: 96px; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 8px; }
 #aviso { min-height: 20px; color: #ffe0a1; font-size: 14px; overflow-wrap: anywhere; }
 </style>
 </head>
@@ -89,9 +91,18 @@ h2 { font-size: 18px; margin: 14px 0 8px; }
       <label for="bigode">Bigode</label><textarea id="bigode" rows="3"></textarea>
       <label for="autor">Autor</label><input id="autor">
       <label for="redacao">Redação</label><textarea id="redacao" rows="10"></textarea>
-      <label for="foto">Foto (opcional)</label><input id="foto" type="file" accept="image/jpeg,image/png,image/webp,image/gif">
+      <label for="foto">Foto (opcional)</label>
+      <div id="n-foto" hidden><img id="n-foto-imagem" alt=""><span id="n-foto-nome"></span></div>
+      <button class="sec" type="button" id="n-banco">Pesquisar no banco de imagens</button>
+      <button class="sec" type="button" id="n-celular">Usar foto do celular</button>
+      <button class="sec" type="button" id="n-tirar" hidden>Remover foto</button>
+      <input id="foto" type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
       <button id="preencher">Preencher no computador</button>
     </form>
+    <div id="n-busca" hidden>
+      <button class="sec" type="button" id="n-voltar">← Voltar para a matéria</button>
+      <p class="tarefa" id="n-estado" role="status"></p>
+    </div>
   </section>
 
   <section data-aba="links" hidden>
@@ -217,7 +228,7 @@ $('#entrada').onsubmit = e => {
   });
 };
 for (const botao of document.querySelectorAll('[data-ir]')) botao.onclick = () => {
-  avisar('');
+  avisar(''); fecharBuscaNova();
   for (const aba of document.querySelectorAll('[data-aba]')) aba.hidden = aba.dataset.aba !== botao.dataset.ir;
   for (const outro of document.querySelectorAll('[data-ir]')) outro.classList.toggle('sec', outro !== botao);
 };
@@ -236,6 +247,7 @@ $('#identificar').onclick = e => agir(e.target, async () => {
   const opcoes = nomes => $('#categoria').replaceChildren(new Option('Sem categoria', ''), ...nomes.map(n => new Option(n, n)));
   opcoes(campos.categoria ? [campos.categoria] : []);
   $('#categoria').value = campos.categoria || '';
+  usarFotoNova(null); // a foto da matéria anterior não passa para esta
   $('#revisao').hidden = false;
   // As categorias vêm do site e podem demorar; a revisão já fica disponível.
   pedir('categorias').then(({ categorias }) => {
@@ -276,11 +288,36 @@ $('#revisao').onsubmit = e => {
   agir($('#preencher'), async () => {
     const campos = { ...identificada.campos };
     for (const chave of ['categoria','chapeu','titulo','bigode','autor','redacao']) campos[chave] = $('#' + chave).value;
-    await pedir('preencher', { id:identificada.id, campos, foto:await lerFoto($('#foto').files[0]) });
+    const texto = $('#texto').value;
+    await pedir('preencher', { id:identificada.id, campos, foto:await lerFoto($('#foto').files[0]),
+      fotoBanco:fotoDoBanco && { id:fotoDoBanco.id, nome:fotoDoBanco.nome } });
+    textoPreenchido = texto;
     scrollTo(0, 0); // o andamento e o botão de enviar ficam no alto
     await acompanhar();
   });
 };
+// Foto da nova matéria: do banco de imagens ou do celular, uma só.
+let fotoDoBanco = null, previa = '', textoPreenchido = '';
+function usarFotoNova(foto, arquivo) {
+  fotoDoBanco = foto;
+  if (!arquivo) $('#foto').value = '';
+  if (previa) URL.revokeObjectURL(previa);
+  previa = arquivo ? URL.createObjectURL(arquivo) : '';
+  const imagem = foto?.imagem ? 'data:image/jpeg;base64,' + foto.imagem : previa;
+  $('#n-foto-imagem').hidden = !imagem;
+  if (imagem) $('#n-foto-imagem').src = imagem; else $('#n-foto-imagem').removeAttribute('src');
+  $('#n-foto-nome').textContent = foto?.nome || arquivo?.name || '';
+  $('#n-foto').hidden = $('#n-tirar').hidden = !foto && !arquivo;
+}
+$('#n-celular').onclick = () => $('#foto').click();
+$('#foto').onchange = () => { const arquivo = $('#foto').files[0]; if (arquivo) usarFotoNova(null, arquivo); };
+$('#n-tirar').onclick = () => usarFotoNova(null);
+// Enviada: deixa a tela livre, a não ser que já haja outra matéria nela.
+function limparNova(pedido) {
+  if (!identificada || identificada.id !== pedido || $('#texto').value !== textoPreenchido) return;
+  fecharBuscaNova(); identificada = null; textoPreenchido = '';
+  $('#texto').value = ''; $('#revisao').reset(); $('#revisao').hidden = true; usarFotoNova(null);
+}
 async function copiar(texto) {
   if (navigator.clipboard) return navigator.clipboard.writeText(texto);
   // A página é local (http): sem a API nova, copia pelo campo oculto.
@@ -334,17 +371,22 @@ $('#carregar-links').onclick = e => agir(e.target, async () => {
 // Pendentes: foto, depois chapéu, depois o resumo para enviar.
 let buscaSeguinte = null, termoMexido = false, ultimoTermo = '';
 let filaVista = '', pedidoLista = 0, fotoNaFila = false, atual = null, dados = null, carregadas = 0, trabalhando = false;
-const estado = texto => { $('#p-estado').textContent = texto || ''; };
+const estado = texto => { $('#p-estado').textContent = $('#n-estado').textContent = texto || ''; };
 function passo(nome) {
   for (const parte of document.querySelectorAll('[data-passo]')) parte.hidden = parte.dataset.passo !== nome;
   scrollTo(0, 0);
 }
+// Quem sai da tela não espera a ação dela, nem recebe o resultado em outra.
+let geracao = 0;
+function soltar() { geracao++; trabalhando = false; buscaSeguinte = null; }
 // Uma ação por vez, para um toque repetido não escolher ou enviar duas vezes.
 async function executar(aviso, tarefa) {
   if (trabalhando) return;
+  const minha = geracao;
   trabalhando = true; estado(aviso);
-  try { await tarefa(); } catch (erro) { estado(erro.message); }
-  finally { trabalhando = false; }
+  try { await tarefa(); } catch (erro) { if (minha === geracao) estado(erro.message); else avisar(erro.message); }
+  if (minha !== geracao) return;
+  trabalhando = false;
   // Pesquisa pedida enquanto a anterior ainda carregava.
   if (buscaSeguinte?.id === atual && !$('[data-passo=foto]').hidden) pesquisar(buscaSeguinte.termo);
   else buscaSeguinte = null;
@@ -374,6 +416,7 @@ function linhaPendente(item) {
       if (!confirm('Enviar ao site?\n\n' + item.titulo)) return;
       agir(enviar, async () => {
         await pedir('enviar', { id:item.id, direto:true, titulo:item.titulo });
+        if (preenchida?.materiaId === item.id) limparNova(preenchida.pedido);
         await deixarNaFila('📥 Envio na fila do computador. A matéria sai da lista quando o site confirmar.');
       });
     };
@@ -382,8 +425,10 @@ function linhaPendente(item) {
   return linha;
 }
 // Nova matéria: terminado o preenchimento, dá para enviar ou revisar ali mesmo.
-let preenchidaVista = '', buscandoPreenchida = false;
+let preenchidaVista = '', buscandoPreenchida = false, preenchida = null;
 async function mostrarPreenchida(tarefa, fila) {
+  preenchida = tarefa;
+  if (tarefa?.enviada) limparNova(tarefa.pedido);
   const id = tarefa && !tarefa.ocupada && tarefa.materiaId;
   const vista = id ? id + '|' + fila : '';
   if (vista === preenchidaVista || buscandoPreenchida) return;
@@ -401,7 +446,7 @@ async function deixarNaFila(mensagem) { await listarPendentes(); avisar(mensagem
 async function listarPendentes(discreto) {
   const pedido = ++pedidoLista;
   if (discreto !== true) {
-    atual = null; $('#p-materia').hidden = true; $('#p-lista').hidden = false;
+    soltar(); atual = null; $('#p-materia').hidden = true; $('#p-lista').hidden = false;
     // Com a lista já na tela, troca só quando a nova chegar.
     if (!$('#p-lista').children.length) $('#p-lista').textContent = 'Procurando pendências…';
   }
@@ -493,6 +538,27 @@ function desenharPalavras() {
   }
   marcarPalavras();
 }
+// A mesma busca serve à Nova matéria, antes de o computador preencher.
+let fotoNova = false;
+$('#n-banco').onclick = () => {
+  if (!$('#titulo').value.trim()) return avisar('Preencha o título antes de pesquisar a foto.');
+  avisar(''); soltar();
+  atual = null; $('#p-materia').hidden = true; $('#p-lista').hidden = false;
+  dados = { titulo:$('#titulo').value.trim(), bigode:$('#bigode').value.trim() };
+  fotoNova = true; $('#n-busca').append($('[data-passo=foto]')); $('#fotos-enviar').hidden = true;
+  for (const parte of $('[data-aba=materia]').children) {
+    parte.dataset.antes = parte.hidden ? '1' : '';
+    parte.hidden = parte.id !== 'n-busca';
+  }
+  executar('', abrirFotos);
+};
+function fecharBuscaNova() {
+  if (!fotoNova) return;
+  soltar(); fotoNova = false;
+  $('[data-passo=foto]').hidden = true; $('#p-estado').after($('[data-passo=foto]')); $('#fotos-enviar').hidden = false;
+  for (const parte of $('[data-aba=materia]').children) parte.hidden = parte.dataset.antes === '1';
+}
+$('#n-voltar').onclick = () => { fecharBuscaNova(); $('#n-banco').scrollIntoView({ block:'center' }); };
 function abrirFotos() { passo('foto'); desenharPalavras(); return buscar(); }
 function pesquisar(termo) {
   buscaSeguinte = trabalhando ? { id:atual, termo } : null;
@@ -503,7 +569,9 @@ async function buscar(termo, inicio = 0) {
   if (typeof termo === 'string') termoMexido = false;
   if (!inicio) { $('#fotos-grade').replaceChildren(); $('#fotos-mais').hidden = true; carregadas = 0; }
   estado('Pesquisando no banco de imagens…');
-  const r = await pedir('fotos', { id:atual, termo, inicio });
+  const minha = geracao;
+  const r = fotoNova ? await pedir('fotosNovas', { titulo:dados.titulo, termo, inicio }) : await pedir('fotos', { id:atual, termo, inicio });
+  if (minha !== geracao) return;
   ultimoTermo = r.termo;
   // Não apaga o que foi montado enquanto a busca carregava.
   if (!termoMexido) $('#fotos-termo').value = r.termo;
@@ -514,7 +582,7 @@ async function buscar(termo, inicio = 0) {
     else { imagem.className = 'sem-previa'; imagem.textContent = 'Sem prévia'; }
     const legenda = document.createElement('span'); legenda.className = 'legenda'; legenda.textContent = foto.nome;
     botao.append(imagem, legenda);
-    botao.onclick = () => executar('Mandando para o computador…', async () => {
+    botao.onclick = () => fotoNova ? (usarFotoNova(foto), $('#n-voltar').click()) : executar('Mandando para o computador…', async () => {
       await pedir('escolherFoto', { id:atual, fotoId:foto.id, nome:foto.nome });
       await depoisDaFoto();
     });

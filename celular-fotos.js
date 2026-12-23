@@ -15,8 +15,9 @@ async function lerTitulo(aba) {
   return await campo.count() === 1 ? (await campo.inputValue()).trim() : '';
 }
 
-async function buscarFotos(aba, { termo, inicio = 0 } = {}) {
-  const titulo = await lerTitulo(aba);
+async function buscarFotos(aba, { termo, inicio = 0, titulo:informado } = {}) {
+  // Antes de preencher, o título ainda só existe no celular.
+  const titulo = String(informado || '').trim() || await lerTitulo(aba);
   if (!titulo) throw new Error('Essa aba não tem uma matéria com título.');
   const acervo = await abrirAcervo(aba);
   if (!acervo.ok) throw new Error(acervo.mensagem);

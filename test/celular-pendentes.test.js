@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
+const { criarSeletorFotosCms } = require('../foto-cms-adicao');
 const { chromium } = require('playwright');
 const { criarControleCelular } = require('../celular');
 const { criarPendentes, mensagemSimples } = require('../celular-pendentes');
@@ -212,9 +213,16 @@ test('nova matéria preenchida pode ser enviada ou revisada na mesma tela', asyn
   const aba = await contexto.newPage();
   const pasta = await fs.mkdtemp(path.join(os.tmpdir(), 'autoxs-nova-')); t.after(() => fs.rm(pasta, { recursive:true, force:true }));
   let liberar, falhar = false, envios = 0;
+  const fotosPedidas = [];
   const controle = criarControleCelular({ arquivo:path.join(pasta, 'c.json'), porta:0, endereco:'127.0.0.1', pastaFotos:pasta, soTailscale:false,
     abas:() => [aba], origens:['http://manual.test'], atualizar:async () => ({}), compartilhamento:{}, reiniciar:() => {},
-    enviar:Object.assign(async ({ aoAbrir }) => {
+    seletorFotos:criarSeletorFotosCms({ garantirLogin:async () => true, criarAba:async () => {
+      const consulta = await contexto.newPage();
+      await consulta.route('https://redacao.tribunaweb.com.br/**', rota => rota.fulfill({ contentType:'text/html', body:paginaSemFoto('') }));
+      return consulta;
+    } }),
+    enviar:Object.assign(async ({ aoAbrir, fotoBanco, fotoCaminho }) => {
+      fotosPedidas.push([fotoBanco, fotoCaminho]);
       aoAbrir(aba);
       await aba.goto('http://manual.test/news/add');
       await new Promise(pronto => { liberar = pronto; });
@@ -232,16 +240,23 @@ test('nova matéria preenchida pode ser enviada ou revisada na mesma tela', asyn
   await celular.goto(`http://127.0.0.1:${porta}/`);
   await celular.locator('#usuario').fill('redacao'); await celular.locator('#senha').fill('senha-de-teste-123'); await celular.keyboard.press('Enter');
   await celular.locator('[data-ir=materia]').click();
-  const preencher = async () => {
+  const preencher = async comBanco => {
     liberar = null;
     await celular.locator('#texto').fill('EDUCAÇÃO\n\nIfal abre vagas\n\nTexto da matéria com as informações.');
     await celular.locator('#identificar').click();
     await celular.locator('#titulo').fill('Ifal abre vagas');
+    if (comBanco) {
+      await celular.locator('#n-banco').click();
+      await celular.locator('#palavras-titulo button').first().waitFor();
+      await celular.locator('#fotos-grade button').click();
+      await celular.locator('#n-foto-nome').getByText('foto7.jpg').waitFor();
+    }
     await celular.locator('#preencher').click();
     while (!liberar) await new Promise(r => setTimeout(r, 50));
   };
   const pronta = celular.locator('#m-pronta'), botao = pronta.getByRole('button', { name:'Enviar ao site' });
-  await preencher();
+  await preencher(true);
+  assert.deepEqual(fotosPedidas, [[{ id:'7', nome:'foto7.jpg' }, undefined]]);
   // Ainda preenchendo: nem aqui nem em Pendentes dá para enviar.
   await celular.locator('[data-ir=pendentes]').click();
   await celular.locator('#p-lista').getByText('Preenchendo').waitFor();
@@ -257,11 +272,16 @@ test('nova matéria preenchida pode ser enviada ou revisada na mesma tela', asyn
   await celular.getByText('Enviada ao site.').waitFor({ timeout:15000 });
   await botao.waitFor({ state:'detached', timeout:15000 });
   assert.equal(envios, 1);
+  // A tela fica limpa para a próxima.
+  assert.equal(await celular.locator('#texto').inputValue(), '');
+  assert.equal(await celular.locator('#revisao').isVisible(), false);
   await celular.locator('[data-ir=pendentes]').click();
   await celular.getByText('Nenhuma matéria pendente.').waitFor();
   // Preenchimento que falhou no meio não vira matéria pronta.
   await celular.locator('[data-ir=materia]').click();
-  falhar = true; await preencher(); liberar();
+  falhar = true; await preencher();
+  assert.deepEqual(fotosPedidas[1], [undefined, undefined], 'a foto da anterior não passa para a próxima');
+  liberar();
   await celular.getByText('O site caiu.').waitFor();
   await celular.locator('[data-ir=pendentes]').click();
   await celular.locator('#p-lista').getByText('O preenchimento não terminou').waitFor({ timeout:15000 });

@@ -246,3 +246,14 @@ test('legenda guardada só na página é confirmada pela releitura, e a que não
     if (guarda) { await pagina.locator('[data-type=image]').click(); await pagina.waitForTimeout(250); assert.equal(await pagina.locator('#inpModalImagemBoxLegenda').inputValue(),'Título novo'); }
   }
 });
+
+test('foto escolhida no banco pelo celular entra no preenchimento sem espera nem padrão da mídia',async t=>{
+  const navegador=await chromium.launch({channel:'msedge',headless:true}); t.after(()=>navegador.close());
+  const pagina=await paginaSelecaoManual(navegador);
+  const preparar=criarPreparadorFotos({ler:async()=>({buscarFotosAutomaticamente:true,pastaFotos:'',fotosClima:{}})});
+  const resultado=await preparar(pagina,{fotoEscolhida:true,semEsperaDeFoto:true,fotoBanco:{id:'43',nome:'alternativa.jpg'},campos:{tipoRadar:'noticias',titulo:'Título da matéria'}});
+  assert.equal(resultado.estado,'foto-e-metadados-confirmados');
+  assert.equal(await pagina.locator('input[name="image_id"]').inputValue(),'43');
+  assert.equal(await pagina.locator('#inpModalImagemBoxLegenda').inputValue(),'Título da matéria');
+  assert.equal(await pagina.locator('#inpModalImagemBoxUpdateGlobal').isChecked(),false);
+});
