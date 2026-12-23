@@ -165,3 +165,43 @@ test('página 2 sem matérias explica o motivo em vez de mostrar zero enviadas',
   await new Promise(r => setTimeout(r, 20));
   assert.equal((await pedir(porta, '/api/estado', {}, auth)).tarefas.atualizar.resultado, 'A página 2 não tem matéria para atualizar.');
 });
+
+test('a busca de fotos é montada tocando nas palavras, sem digitar', async t => {
+  const { porta } = await ligado(t);
+  const navegador = await chromium.launch({ channel:'msedge', headless:true }); t.after(() => navegador.close());
+  const pagina = await navegador.newPage({ viewport:{ width:390, height:800 } });
+  const buscas = []; let liberar; const travada = new Promise(r => { liberar = r; });
+  const responder = (acao, corpo) => pagina.route('**/api/' + acao, async rota => rota.fulfill({ json:{ ok:true, ...await corpo(rota.request().postDataJSON()) } }));
+  await responder('pendentes', () => ({ materias:[{ id:1, titulo:'Morte após abordagem da GCM', faltaFoto:true }] }));
+  await responder('materia', () => ({ titulo:'Morte após abordagem da GCM', bigode:'Carlos da Silva, de 38 anos, passou mal.', faltaFoto:true }));
+  await responder('fotos', async ({ termo, inicio }) => {
+    buscas.push([termo, inicio]);
+    if (buscas.length === 1) await travada;
+    return { termo:termo ?? 'Morte', fotos:[{ id:'7', nome:'foto', imagem:'' }], total:5 };
+  });
+  await pagina.goto(`http://127.0.0.1:${porta}/`);
+  await pagina.locator('#usuario').fill('redacao'); await pagina.locator('#senha').fill(SENHA); await pagina.keyboard.press('Enter');
+  await pagina.locator('[data-ir=pendentes]').click();
+  await pagina.locator('#p-lista button').click();
+  const palavra = texto => pagina.locator('.palavras').getByRole('button', { name:texto, exact:true });
+  // A primeira busca ainda está carregando: dá para montar e pedir a próxima.
+  await palavra('GCM').click(); await palavra('Silva').click(); await palavra('38').click(); await palavra('38').click();
+  assert.equal(await pagina.locator('#fotos-termo').inputValue(), 'GCM Silva');
+  await pagina.getByRole('button', { name:'Pesquisar' }).click();
+  liberar();
+  await pagina.waitForFunction(() => /Toque na foto/.test(document.querySelector('#p-estado').textContent) && !document.querySelector('#fotos-mais').hidden);
+  while (buscas.length < 2) await new Promise(r => setTimeout(r, 20));
+  await pagina.locator('#fotos-grade button').waitFor();
+  assert.deepEqual(buscas, [[undefined, 0], ['GCM Silva', 0]]);
+  assert.equal(await pagina.locator('#fotos-termo').inputValue(), 'GCM Silva');
+  assert.equal(await palavra('GCM').getAttribute('aria-pressed'), 'true');
+  assert.match(await pagina.locator('#palavras-bigode').textContent(), /^Carlos da Silva, de 38 anos, passou mal\.$/);
+  // Mudar a seleção não troca o assunto de "Mais fotos".
+  await palavra('Morte').click();
+  await pagina.waitForFunction(() => !trabalhando);
+  await pagina.locator('#fotos-mais').click();
+  while (buscas.length < 3) await new Promise(r => setTimeout(r, 20));
+  assert.deepEqual(buscas[2], ['GCM Silva', 1]);
+  await pagina.locator('#palavras-limpar').click();
+  assert.equal(await pagina.locator('#fotos-termo').inputValue(), '');
+});

@@ -36,6 +36,13 @@ h2 { font-size: 18px; margin: 14px 0 8px; }
 #r-dados-foto div[data-falta] { color: #ffe0a1; }
 #r-redacao { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.6; max-height: 320px; overflow: auto; }
 #fotos-enviar { margin-bottom: 12px; }
+#palavras-limpar { margin: 0 0 12px; padding: 10px; font-size: 14px; }
+.dica { margin: 0 0 8px; color: #8fa99b; font-size: 13px; }
+.palavras { margin-bottom: 12px; line-height: 2.5; overflow-wrap: anywhere; }
+.palavras:empty { display: none; }
+#palavras-bigode { font-size: 14px; color: #c9ded1; }
+.palavras button { display: inline; width: auto; margin: 0; padding: 7px 8px; border: 1px solid #35473e; border-radius: 8px; background: #1b2824; color: inherit; font: inherit; line-height: 1.2; }
+.palavras button[aria-pressed="true"] { background: #a2edc5; color: #10281b; border-color: #a2edc5; }
 #fotos-grade { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
 #fotos-grade button { display: flex; flex-direction: column; margin: 0; padding: 4px; background: #13201a; color: #c9ded1; border: 1px solid #35473e; border-radius: 10px; font-size: 11px; font-weight: 400; line-height: 1.3; overflow: hidden; }
 #fotos-grade img, #fotos-grade .sem-previa { width: 100%; aspect-ratio: 4 / 3; border-radius: 7px; background: #0c1411; }
@@ -105,7 +112,11 @@ h2 { font-size: 18px; margin: 14px 0 8px; }
       <div data-passo="foto">
         <button class="sec" type="button" id="fotos-enviar">Enviar foto do celular</button>
         <input id="fotos-arquivo" type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
-        <form id="fotos-form"><input id="fotos-termo" type="search" placeholder="Pesquisar no banco de imagens"><button>Pesquisar</button></form>
+        <p class="dica">Toque nas palavras para montar a busca, na ordem que quiser.</p>
+        <div class="palavras" id="palavras-titulo" role="group" aria-label="Palavras do título"></div>
+        <div class="palavras" id="palavras-bigode" role="group" aria-label="Palavras do subtítulo"></div>
+        <button class="sec" type="button" id="palavras-limpar" hidden>Limpar seleção</button>
+        <form id="fotos-form"><input id="fotos-termo" type="search" maxlength="120" placeholder="Pesquisar no banco de imagens"><button>Pesquisar</button></form>
         <div id="fotos-grade"></div>
         <button class="sec" id="fotos-mais" hidden>Mais fotos</button>
       </div>
@@ -317,6 +328,7 @@ $('#carregar-links').onclick = e => agir(e.target, async () => {
 });
 
 // Pendentes: foto, depois chapéu, depois o resumo para enviar.
+let buscaSeguinte = null, termoMexido = false, ultimoTermo = '';
 let filaVista = '', pedidoLista = 0, fotoNaFila = false, atual = null, dados = null, carregadas = 0, trabalhando = false;
 const estado = texto => { $('#p-estado').textContent = texto || ''; };
 function passo(nome) {
@@ -329,6 +341,9 @@ async function executar(aviso, tarefa) {
   trabalhando = true; estado(aviso);
   try { await tarefa(); } catch (erro) { estado(erro.message); }
   finally { trabalhando = false; }
+  // Pesquisa pedida enquanto a anterior ainda carregava.
+  if (buscaSeguinte?.id === atual && !$('[data-passo=foto]').hidden) pesquisar(buscaSeguinte.termo);
+  else buscaSeguinte = null;
 }
 const situacaoDe = m => m.andamento || m.conferindo ? 'andamento'
   : m.id !== null && !m.faltaFoto && !m.faltaChapeu && !m.falha && !m.aviso ? 'pronta' : 'falta';
@@ -379,7 +394,7 @@ async function seguir(mensagem) {
   dados = await pedir('materia', { id:atual });
   fotoNaFila = false;
   $('#p-titulo').textContent = dados.titulo;
-  if (dados.faltaFoto) { passo('foto'); await buscar(); }
+  if (dados.faltaFoto) await abrirFotos();
   else if (dados.faltaChapeu) mostrarChapeu();
   else mostrarResumo();
   estado([mensagem, dados.aviso].filter(Boolean).join(' '));
@@ -417,11 +432,49 @@ async function depoisDaFoto() {
   mostrarChapeu(); scrollTo(0, 0);
   estado('📥 Foto na fila do computador. Escolha o chapéu ou volte para outra matéria.');
 }
+// Palavras do título e do subtítulo, como no painel do computador.
+const escolhidas = new Map();
+function marcarPalavras() {
+  for (const botao of document.querySelectorAll('.palavras button')) botao.setAttribute('aria-pressed', String(escolhidas.has(botao)));
+  $('#palavras-limpar').hidden = !escolhidas.size;
+}
+function desenharPalavras() {
+  escolhidas.clear(); buscaSeguinte = null; termoMexido = false;
+  for (const [seletor, texto] of [['#palavras-titulo', dados.titulo], ['#palavras-bigode', dados.bigode]]) {
+    const partes = []; let fim = 0;
+    // Mantém a pontuação e palavras como OAB-SP inteiras.
+    for (const parte of String(texto || '').matchAll(/[\p{L}\p{N}]+(?:[-'’.,][\p{L}\p{N}]+)*/gu)) {
+      const botao = document.createElement('button'); botao.type = 'button'; botao.textContent = parte[0];
+      botao.onclick = () => {
+        if (!escolhidas.delete(botao)) {
+          if ([...escolhidas.values(), parte[0]].join(' ').length > 120) return estado('A busca pode ter até 120 letras. Retire uma palavra.');
+          escolhidas.set(botao, parte[0]);
+        }
+        termoMexido = true;
+        $('#fotos-termo').value = [...escolhidas.values()].join(' ');
+        marcarPalavras();
+      };
+      partes.push(texto.slice(fim, parte.index), botao);
+      fim = parte.index + parte[0].length;
+    }
+    $(seletor).replaceChildren(...partes, String(texto || '').slice(fim));
+  }
+  marcarPalavras();
+}
+function abrirFotos() { passo('foto'); desenharPalavras(); return buscar(); }
+function pesquisar(termo) {
+  buscaSeguinte = trabalhando ? { id:atual, termo } : null;
+  if (trabalhando) return estado('Vou pesquisar assim que a busca atual terminar…');
+  executar('', () => buscar(termo));
+}
 async function buscar(termo, inicio = 0) {
+  if (typeof termo === 'string') termoMexido = false;
   if (!inicio) { $('#fotos-grade').replaceChildren(); $('#fotos-mais').hidden = true; carregadas = 0; }
   estado('Pesquisando no banco de imagens…');
   const r = await pedir('fotos', { id:atual, termo, inicio });
-  $('#fotos-termo').value = r.termo;
+  ultimoTermo = r.termo;
+  // Não apaga o que foi montado enquanto a busca carregava.
+  if (!termoMexido) $('#fotos-termo').value = r.termo;
   $('#fotos-grade').append(...r.fotos.map(foto => {
     const botao = document.createElement('button'); botao.type = 'button';
     const imagem = document.createElement(foto.imagem ? 'img' : 'span');
@@ -452,8 +505,10 @@ $('#fotos-arquivo').onchange = () => {
     } finally { $('#fotos-arquivo').value = ''; }
   });
 };
-$('#fotos-form').onsubmit = e => { e.preventDefault(); executar('', () => buscar($('#fotos-termo').value)); };
-$('#fotos-mais').onclick = () => executar('', () => buscar($('#fotos-termo').value, carregadas));
+$('#fotos-form').onsubmit = e => { e.preventDefault(); $('#fotos-termo').blur(); pesquisar($('#fotos-termo').value); };
+$('#fotos-termo').oninput = () => { termoMexido = true; escolhidas.clear(); marcarPalavras(); };
+$('#palavras-limpar').onclick = () => { termoMexido = true; escolhidas.clear(); $('#fotos-termo').value = ''; marcarPalavras(); };
+$('#fotos-mais').onclick = () => executar('', () => buscar(ultimoTermo, carregadas));
 document.querySelector('[data-passo=chapeu]').onsubmit = e => {
   e.preventDefault();
   executar('Salvando o chapéu…', async () => {
@@ -481,7 +536,7 @@ document.querySelector('[data-passo=revisar]').onsubmit = e => {
     await seguir(aviso);
   });
 };
-$('#e-foto').onclick = () => executar('', async () => { passo('foto'); await buscar(); });
+$('#e-foto').onclick = () => executar('', abrirFotos);
 $('#r-enviar').onclick = () => executar('Mandando para o computador…', async () => {
   $('#r-enviar').disabled = true;
   try {
