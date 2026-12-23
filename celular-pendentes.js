@@ -226,10 +226,14 @@ function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS }) 
         return { aviso:'Legenda e crédito não podem ser apagados por aqui; o que ficou em branco não mudou.' };
       return {};
     }),
-    enviar:({ id, versao }) => usar(id, async aba => {
+    // direto: enviada da lista, sem abrir o resumo; confere só se é a mesma matéria.
+    enviar:({ id, versao, direto, titulo }) => usar(id, async aba => {
       const estado = await situacao(aba);
       if (estado.faltaFoto || estado.faltaChapeu) throw new Error('Ainda falta foto ou chapéu nesta matéria.');
-      if ((await lerResumo(aba, { comFoto:true })).versao !== versao)
+      if (direto === true) {
+        if (await lerTitulo(aba) !== titulo) throw new Error('O título mudou no computador. Toque na matéria para conferir antes de enviar.');
+        if (estado.aviso) throw new Error(estado.aviso);
+      } else if ((await lerResumo(aba, { comFoto:true })).versao !== versao)
         throw new Error('A matéria mudou no computador. Confira o resumo novamente antes de enviar.');
       let motivo = '';
       const confirmada = await enviarPagina(aba, texto => { motivo = texto; }).catch(erro => {

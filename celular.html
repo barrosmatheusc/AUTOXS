@@ -27,8 +27,8 @@ nav button { margin: 0; padding: 12px 2px; font-size: 13px; }
 h2 { font-size: 18px; margin: 14px 0 8px; }
 #p-lista button { text-align: left; background: #1b2824; color: #edf5f1; border: 1px solid #35473e; }
 #p-lista small { display: block; margin-top: 6px; color: #ffe0a1; font-weight: 400; }
-#p-lista .pronta { border-color: #a2edc5; }
-#p-lista .pronta small { color: #a2edc5; font-weight: 600; }
+#p-lista .pronta { border-color: #a2edc5; border-radius: 12px 12px 0 0; border-bottom: 0; }
+#p-lista .enviar { margin: 0; padding: 13px; text-align: center; background: #a2edc5; color: #10281b; border: 1px solid #a2edc5; border-radius: 0 0 12px 12px; }
 /* Sempre à vista, mesmo com a redação comprida. */
 #r-enviar { position: sticky; bottom: calc(72px + env(safe-area-inset-bottom)); }
 #r-foto { display: block; width: 100%; border-radius: 10px; margin-bottom: 12px; }
@@ -346,12 +346,12 @@ async function executar(aviso, tarefa) {
   else buscaSeguinte = null;
 }
 const situacaoDe = m => m.andamento || m.conferindo ? 'andamento'
-  : m.id !== null && !m.faltaFoto && !m.faltaChapeu && !m.falha && !m.aviso ? 'pronta' : 'falta';
+  : m.id !== null && !m.faltaFoto && !m.faltaChapeu && !m.aviso ? 'pronta' : 'falta';
 function linhaPendente(item) {
   const botao = document.createElement('button'); botao.textContent = item.titulo;
   const falta = document.createElement('small');
   const pronta = situacaoDe(item) === 'pronta';
-  falta.textContent = pronta ? 'Conferir e enviar ›' : item.andamento ? '⏳ ' + item.andamento + '…' : item.conferindo ? '⏳ Conferindo…'
+  falta.textContent = pronta ? (item.falha ? '⚠️ ' + item.falha : 'Toque para revisar ›') : item.andamento ? '⏳ ' + item.andamento + '…' : item.conferindo ? '⏳ Conferindo…'
     : [item.falha && '⚠️ ' + item.falha, item.faltaFoto && 'Falta foto', item.faltaChapeu && 'Falta chapéu', item.aviso,
       item.id === null && 'A aba foi fechada no computador'].filter(Boolean).join(' · ');
   botao.classList.toggle('pronta', pronta);
@@ -362,7 +362,19 @@ function linhaPendente(item) {
     $('#p-titulo').textContent = item.titulo; passo(''); avisar(''); scrollTo(0, 0);
     executar('Abrindo…', seguir);
   };
-  return botao;
+  const linha = document.createElement('div'); linha.className = 'pendente'; linha.append(botao);
+  if (pronta) {
+    const enviar = document.createElement('button'); enviar.className = 'enviar'; enviar.textContent = 'Enviar ao site';
+    enviar.onclick = () => {
+      if (!confirm('Enviar ao site?\n\n' + item.titulo)) return;
+      agir(enviar, async () => {
+        await pedir('enviar', { id:item.id, direto:true, titulo:item.titulo });
+        await deixarNaFila('📥 Envio na fila do computador. A matéria sai da lista quando o site confirmar.');
+      });
+    };
+    linha.append(enviar);
+  }
+  return linha;
 }
 // Volta à lista depois de mandar um trabalho para a fila do computador.
 async function deixarNaFila(mensagem) { await listarPendentes(); avisar(mensagem); }

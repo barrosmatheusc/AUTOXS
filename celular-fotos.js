@@ -1,7 +1,7 @@
 // Banco de imagens no celular: miniaturas e um toque para escolher. A legenda
 // passa a ser o título da matéria, só nesta matéria; o padrão da foto no banco
 // e o crédito existente não mudam.
-const { listarFotosAcervo, enviarESelecionar, selecionarPorId, abrirAcervo, editarMetadadosLocais } = require('./foto-cms-adicao');
+const { listarFotosAcervo, enviarESelecionar, selecionarPorId, abrirAcervo, editarMetadadosLocais, lerDadosFoto } = require('./foto-cms-adicao');
 const { extrairTermoBusca } = require('./termo-busca');
 const { criarMiniaturas } = require('./celular-imagem');
 
@@ -13,37 +13,6 @@ const CAMPO_TITULO = '#inp_title, input[name="title"]';
 async function lerTitulo(aba) {
   const campo = aba.locator(CAMPO_TITULO).filter({ visible:true });
   return await campo.count() === 1 ? (await campo.inputValue()).trim() : '';
-}
-
-// Lê a legenda e o crédito na janela "Atualizar Dados da Imagem" e fecha sem
-// salvar. Devolve null quando não dá para ler; nada é alterado no site.
-async function lerDadosFoto(aba) {
-  const modal = aba.locator('#inpModalImagemBox');
-  const lapis = aba.locator('form .card button[data-type="image"]');
-  // Janela já aberta: alguém está mexendo nela no computador.
-  if (await lapis.count() !== 1 || await modal.isVisible()) return null;
-  const abriu = await lapis.click({ timeout:5000 }).then(() => modal.waitFor({ state:'visible', timeout:10000 })).then(() => true, () => false);
-  if (!abriu) return null;
-  try {
-    const ler = async () => ({ legenda:(await modal.locator('#inpModalImagemBoxLegenda').inputValue({ timeout:2000 })).trim(),
-      credito:(await modal.locator('#inpModalImagemBoxCreditos').inputValue({ timeout:2000 })).trim() });
-    let lido = await ler();
-    // O site pode preencher os campos um instante depois de abrir a janela.
-    for (let i = 0; i < 4 && !(lido.legenda && lido.credito); i++) { await aba.waitForTimeout(250); lido = await ler(); }
-    return lido;
-  } catch { return null; }
-  finally { await fecharSemSalvar(modal); }
-}
-
-async function fecharSemSalvar(modal) {
-  const fechar = modal.locator('button.btn-close, [data-bs-dismiss="modal"], [data-dismiss="modal"], button')
-    .filter({ hasNotText:/salvar/i }).and(modal.locator('.btn-close, [data-bs-dismiss="modal"], [data-dismiss="modal"], :text-matches("^\\s*(cancelar|fechar|close)\\s*$", "i")'));
-  // Durante a animação de abertura o site ignora o clique; por isso repete.
-  for (let i = 0; i < 5; i++) {
-    await fechar.first().click({ timeout:1500 }).catch(() => {});
-    if (await modal.waitFor({ state:'hidden', timeout:1000 }).then(() => true, () => false)) return;
-  }
-  throw new Error('A janela de legenda da foto ficou aberta no computador. Feche-a sem salvar e tente de novo.');
 }
 
 async function buscarFotos(aba, { termo, inicio = 0 } = {}) {

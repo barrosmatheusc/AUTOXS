@@ -303,6 +303,39 @@ async function aguardarSelecaoManual(aba, dialog, imageIdAnterior=null) {
   return {ok:true,estado:'selecionada-manualmente',imageId:resultado.imageId,publicada:false,reutilizada:false};
 }
 
+// Lê a legenda e o crédito na janela "Atualizar Dados da Imagem" e fecha sem
+// salvar. Devolve null quando não dá para ler; nada é alterado no site.
+async function lerDadosFoto(aba, { espera = 0 } = {}) {
+  const modal = aba.locator('#inpModalImagemBox');
+  const lapis = aba.locator('form .card button[data-type="image"]');
+  // Janela já aberta: alguém está mexendo nela no computador.
+  if (await lapis.count() !== 1 || await modal.isVisible()) return null;
+  const abriu = await lapis.click({ timeout:5000 }).then(() => modal.waitFor({ state:'visible', timeout:10000 })).then(() => true, () => false);
+  if (!abriu) return null;
+  try {
+    const ler = async () => ({ legenda:(await modal.locator('#inpModalImagemBoxLegenda').inputValue({ timeout:2000 })).trim(),
+      credito:(await modal.locator('#inpModalImagemBoxCreditos').inputValue({ timeout:2000 })).trim() });
+    // Na conferência, o texto recém-digitado pode ainda estar no campo.
+    if (espera) await aba.waitForTimeout(espera);
+    let lido = await ler();
+    // O site pode preencher os campos um instante depois de abrir a janela.
+    for (let i = 0; i < 4 && !(lido.legenda && lido.credito); i++) { await aba.waitForTimeout(250); lido = await ler(); }
+    return lido;
+  } catch { return null; }
+  finally { await fecharSemSalvar(modal); }
+}
+
+async function fecharSemSalvar(modal) {
+  const fechar = modal.locator('button.btn-close, [data-bs-dismiss="modal"], [data-dismiss="modal"], button')
+    .filter({ hasNotText:/salvar/i }).and(modal.locator('.btn-close, [data-bs-dismiss="modal"], [data-dismiss="modal"], :text-matches("^\\s*(cancelar|fechar|close)\\s*$", "i")'));
+  // Durante a animação de abertura o site ignora o clique; por isso repete.
+  for (let i = 0; i < 5; i++) {
+    await fechar.first().click({ timeout:1500 }).catch(() => {});
+    if (await modal.waitFor({ state:'hidden', timeout:1000 }).then(() => true, () => false)) return;
+  }
+  throw new Error('A janela de legenda da foto ficou aberta no computador. Feche-a sem salvar e tente de novo.');
+}
+
 async function editarMetadadosLocais(aba, metadados, { permitir = true } = {}) {
   if (!permitir) return falha('metadados-bloqueados','Legenda e crédito não foram alterados porque a edição local está desativada.',{planejados:metadados});
   const legendaPretendida=normalizar(metadados?.legenda);
@@ -327,6 +360,12 @@ async function editarMetadadosLocais(aba, metadados, { permitir = true } = {}) {
     if (await credito.count()!==1) return falha('metadados','Foi informado um crédito, mas o campo de créditos não foi encontrado.');
     await credito.fill(creditoPretendido); creditoFinal=creditoPretendido;
   }
+  // O site pode preencher a janela um instante depois e apagar o que foi escrito.
+  for (let i=0;i<2;i++) {
+    await aba.waitForTimeout(250);
+    if (legendaPretendida && await legenda.inputValue()!==legendaPretendida) await legenda.fill(legendaPretendida);
+    if (creditoPretendido && await credito.inputValue()!==creditoPretendido) await credito.fill(creditoPretendido);
+  }
   // A seleção manual autoriza tornar os dados informados o padrão da mídia.
   // Uploads e escolhas automáticas continuam locais e passam atualizarGlobal=false.
   if (metadados.atualizarGlobal) {
@@ -339,10 +378,22 @@ async function editarMetadadosLocais(aba, metadados, { permitir = true } = {}) {
   let status=null;
   const resposta=aba.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/images/save',{timeout:ESPERA})
     .then(r=>{status=r.status();},()=>{});
-  await salvar.click(); await resposta;
+  await salvar.click();
   const fechou=await modal.waitFor({state:'hidden',timeout:ESPERA}).then(()=>true,()=>false);
+  // Só a mudança do padrão da foto sempre passa pelo servidor. A desta matéria
+  // pode ficar guardada na própria página até o envio, sem resposta nenhuma.
+  if (metadados.atualizarGlobal) await resposta;
+  else await Promise.race([resposta,aba.waitForTimeout(1500)]);
+  if (!fechou) await fecharSemSalvar(modal).catch(()=>{});
   const imageIdDepois=await lerImageId(aba);
-  if (status===null || status>=400 || !fechou) return falha('metadados','O CMS não confirmou o salvamento local da legenda e do crédito.',{status});
+  let confirmado=fechou && status!==null && status<400;
+  if (fechou && status===null && !metadados.atualizarGlobal) {
+    // Sem resposta para conferir, reabre a janela e lê o que ficou.
+    const ficou=await lerDadosFoto(aba,{espera:1000});
+    confirmado=Boolean(ficou) && (!legendaPretendida || normalizar(ficou.legenda)===legendaPretendida) &&
+      (!creditoPretendido || normalizar(ficou.credito)===creditoPretendido);
+  }
+  if (!confirmado) return falha('metadados','O site não confirmou a legenda e o crédito da foto'+(status>=400?` (erro ${status})`:'')+'.',{status,fechou});
   if (imageIdDepois!==imageIdAntes) return falha('metadados','A imagem de destaque mudou durante a edição dos metadados.',{imageIdAntes,imageIdDepois});
   const globalConfirmado=metadados.atualizarGlobal ? await global.isChecked() : false;
   if (metadados.atualizarGlobal && !globalConfirmado)
@@ -430,5 +481,5 @@ function criarSeletorFotosCms({criarAba,garantirLogin}) {
 }
 
 module.exports={criarPreparadorFotos,criarSeletorFotosCms,enviarESelecionar,selecionarPorId,extrairIdentidade,
-  metadadosPlanejados,metadadosInformados,editarMetadadosLocais,aguardarSelecaoManual,
+  metadadosPlanejados,metadadosInformados,editarMetadadosLocais,lerDadosFoto,aguardarSelecaoManual,
   localizarFotoClima,listarFotosAcervo,abrirAcervo,lerImageId,SEL};

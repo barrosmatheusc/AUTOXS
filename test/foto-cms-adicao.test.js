@@ -227,3 +227,22 @@ test('foto entregue antes de o site escutar o campo é entregue de novo, sem dup
   const resultado=await enviarESelecionar(pagina,arquivo);
   assert.equal(resultado.ok,true,resultado.mensagem); assert.equal(resultado.imageId,'99'); assert.equal(envios,1);
 });
+
+test('legenda guardada só na página é confirmada pela releitura, e a que não ficou é avisada',async t=>{
+  const navegador=await chromium.launch({channel:'msedge',headless:true}); t.after(()=>navegador.close());
+  for (const guarda of [true,false]) {
+    const pagina=await navegador.newPage();
+    // Sem pedido ao servidor, e a janela carrega os dados antigos com atraso.
+    await pagina.setContent(`<form><input name="image_id" value="5"><div class="card"><button type="button" data-type="image">Editar</button></div></form>
+      <div id="inpModalImagemBox" hidden><button class="btn-close"></button><input id="inpModalImagemBoxLegenda"><input id="inpModalImagemBoxCreditos"><input id="inpModalImagemBoxUpdateGlobal" type="checkbox"><button class="btn-success">Salvar</button></div>
+      <script>const m=document.querySelector('#inpModalImagemBox'),l=m.querySelector('#inpModalImagemBoxLegenda'),c=m.querySelector('#inpModalImagemBoxCreditos');let dados={l:'Antiga',c:'Ana'};
+      document.querySelector('[data-type=image]').onclick=()=>{m.hidden=false;setTimeout(()=>{l.value=dados.l;c.value=dados.c;},150);};
+      m.querySelector('.btn-close').onclick=()=>m.hidden=true;
+      m.querySelector('.btn-success').onclick=()=>{if(${guarda})dados={l:l.value,c:c.value};m.hidden=true;};</script>`);
+    const inicio=Date.now();
+    const resultado=await editarMetadadosLocais(pagina,{legenda:'Título novo',credito:null,atualizarGlobal:false});
+    assert.equal(resultado.ok,guarda,resultado.mensagem);
+    assert.ok(Date.now()-inicio<8000,'não espera 20 segundos por uma resposta que não vem');
+    if (guarda) { await pagina.locator('[data-type=image]').click(); await pagina.waitForTimeout(250); assert.equal(await pagina.locator('#inpModalImagemBoxLegenda').inputValue(),'Título novo'); }
+  }
+});

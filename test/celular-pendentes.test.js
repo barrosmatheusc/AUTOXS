@@ -135,12 +135,16 @@ test('o celular escolhe as fotos em sequência e o computador faz a fila sozinho
   await celular.locator('[data-ir=pendentes]').click();
   liberar();
   // A lista se atualiza sozinha quando a fila anda.
-  for (const nome of ['Primeira', 'Segunda']) await item(nome).filter({ hasText:'Conferir e enviar' }).waitFor({ timeout:15000 });
+  for (const nome of ['Primeira', 'Segunda']) await item(nome).filter({ hasText:'Toque para revisar' }).waitFor({ timeout:15000 });
   for (const aba of abas) assert.deepEqual([await aba.locator('[name=image_id]').inputValue(), await aba.locator('#inp_hat').inputValue()], ['7', 'ECONOMIA']);
   await item('Primeira').click();
   await celular.locator('#r-enviar').click();
   await item('Primeira').waitFor({ state:'detached', timeout:15000 });
   assert.equal(await item('Segunda').count(), 1);
+  // A segunda sai direto da lista, sem abrir o resumo.
+  await celular.locator('.pendente').filter({ hasText:'Segunda' }).getByRole('button', { name:'Enviar ao site' }).click();
+  await item('Segunda').waitFor({ state:'detached', timeout:15000 });
+  assert.ok(abas.every(aba => aba.isClosed()));
 });
 
 test('falha na fila aparece na lista, sem texto técnico, e não trava as próximas', async t => {
@@ -151,6 +155,7 @@ test('falha na fila aparece na lista, sem texto técnico, e não trava as próxi
   const pendentes = criarPendentes({ abas:() => [aba], origens:['http://manual.test'], enviarPagina:async () => true,
     lerSituacao:async () => ({ temChapeu:false, temImagem:true }) });
   const [{ id }] = await pendentes.pendentes();
+  await assert.rejects(pendentes.enviar({ id, direto:true, titulo:'Outra' }), /Ainda falta/);
   await pendentes.enfileirar('enviar', { id, versao:'x' });
   await pendentes.enfileirar('salvar', { id, campos:{ chapeu:'mundo' } });
   await assert.rejects(async () => pendentes.materia({ id }), /ainda está trabalhando/);
@@ -179,4 +184,22 @@ test('a lista responde na hora mesmo com conferências lentas, e se corrige depo
   await new Promise(r => setTimeout(r, 2200));
   assert.notEqual(pendentes.fila(), antes, 'o celular é avisado da mudança');
   assert.ok((await medir())[1].every(m => m.faltaFoto === false));
+});
+
+test('enviar direto da lista só vale para a mesma matéria, completa e sem aviso', async t => {
+  const navegador = await chromium.launch({ channel:'msedge', headless:true }); t.after(() => navegador.close());
+  const aba = await navegador.newPage();
+  await aba.route('http://manual.test/**', rota => rota.fulfill({ contentType:'text/html', body:paginaSemFoto('Primeira') }));
+  await aba.goto('http://manual.test/news/edit/1');
+  let envios = 0, situacao = { temChapeu:true, temImagem:false };
+  const pendentes = criarPendentes({ abas:() => [aba], origens:['http://manual.test'], lerSituacao:async () => situacao,
+    enviarPagina:async () => { envios++; return true; } });
+  const [{ id }] = await pendentes.pendentes();
+  await assert.rejects(pendentes.enviar({ id, direto:true, titulo:'Primeira' }), /Ainda falta/);
+  situacao = { temChapeu:true, temImagem:true };
+  await assert.rejects(pendentes.enviar({ id, direto:true, titulo:'Outra' }), /título mudou/);
+  await assert.rejects(pendentes.enviar({ id, titulo:'Primeira' }), /mudou no computador/);
+  assert.equal(envios, 0);
+  assert.deepEqual(await pendentes.enviar({ id, direto:true, titulo:'Primeira' }), { enviada:true });
+  assert.equal(envios, 1);
 });
