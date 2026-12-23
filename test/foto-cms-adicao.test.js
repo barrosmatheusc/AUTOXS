@@ -174,3 +174,46 @@ test('cancelamento da seleção não aplica metadados nem publica',async t=>{
   assert.equal(await pagina.locator('#inpModalImagemBoxLegenda').inputValue(),'Legenda original');
   assert.equal(await pagina.locator('#inpModalImagemBoxCreditos').inputValue(),'Crédito original');
 });
+
+// Como no site real: a galeria é consultada no servidor (devagar), o upload
+// responde só com a legenda e, se a foto já existe, com a legenda da existente.
+async function siteComGaleriaLenta(navegador,{demora=2500,existente=null}={}) {
+  const pagina=await navegador.newPage();
+  const banco=[{id:1,nome:'Antiga A'},{id:2,nome:'Antiga B'}];
+  if (existente) banco.push(existente);
+  await pagina.route('https://manual.test/**',async rota=>{
+    const url=new URL(rota.request().url());
+    if (url.pathname==='/images/datatable') {
+      await new Promise(r=>setTimeout(r,demora));
+      const termo=url.searchParams.get('q')||'';
+      return rota.fulfill({json:banco.filter(i=>i.nome.includes(termo))});
+    }
+    return rota.fulfill({contentType:'text/html',body:`<!doctype html><meta charset="utf-8"><button type="button" class="mais">+</button><button type="button">+</button>
+      <form><input name="image_id" value=""><div class="card"><button type="button" data-type="image">Editar</button></div></form><input id="datatableMultipleUploadImages" type="file">
+      <div role="dialog" aria-label="Imagem de Destaque" hidden><div id="system_datatable_wrapper"><div class="dataTables_filter"><input></div></div><div id="galeria"></div></div>
+      <script>const caixa=document.querySelector('[role=dialog]'),filtro=caixa.querySelector('input'),galeria=document.querySelector('#galeria');let ultimo=null;
+      async function buscar(){if(filtro.value===ultimo)return;ultimo=filtro.value;const itens=await(await fetch('/images/datatable?q='+encodeURIComponent(ultimo))).json();
+        galeria.replaceChildren(...itens.map(i=>{const c=document.createElement('article');c.className='dt-card-item';c.dataset.id=i.id;c.innerHTML='<span class="card-title-item"></span><img width="80" height="60">';c.firstChild.textContent=i.nome;
+          c.lastChild.onclick=()=>{document.querySelector('[name=image_id]').value=i.id;caixa.hidden=true;};return c;}));}
+      filtro.onkeyup=buscar;document.querySelector('.mais').onclick=()=>{caixa.hidden=false;buscar();};
+      document.querySelector('#datatableMultipleUploadImages').onchange=async e=>{const f=new FormData();f.append('caption',e.target.files[0].name);
+        const r=await(await fetch('https://redacao.tribunaweb.com.br/images/save',{method:'POST',body:f})).json();filtro.value=r.caption;buscar();};</script>`});
+  });
+  await pagina.route('https://redacao.tribunaweb.com.br/images/save',rota=>{
+    const nome=/name="caption"\r\n\r\n([^\r]+)/.exec(rota.request().postDataBuffer().toString('utf8'))[1];
+    if (!existente) banco.push({id:99,nome});
+    return rota.fulfill({headers:{'access-control-allow-origin':'*'},json:{status:true,caption:existente?existente.nome:nome}});
+  });
+  await pagina.goto('https://manual.test/news/add');
+  return pagina;
+}
+
+test('foto enviada é encontrada mesmo com a busca do site lenta, e a repetida usa a que já existe',async t=>{
+  const pasta=await fs.mkdtemp(path.join(os.tmpdir(),'autoxs-lento-')); t.after(()=>fs.rm(pasta,{recursive:true,force:true}));
+  const arquivo=path.join(pasta,'IMG_5096-1797993961.jpeg'); await fs.writeFile(arquivo,Buffer.from([0xff,0xd8,0xff,0xe0,1,2,3,4]));
+  const navegador=await chromium.launch({channel:'msedge',headless:true}); t.after(()=>navegador.close());
+  const nova=await enviarESelecionar(await siteComGaleriaLenta(navegador),arquivo);
+  assert.equal(nova.ok,true,nova.mensagem); assert.equal(nova.imageId,'99');
+  const repetida=await enviarESelecionar(await siteComGaleriaLenta(navegador,{existente:{id:50,nome:'Formatura em Santana'}}),arquivo);
+  assert.equal(repetida.ok,true,repetida.mensagem); assert.equal(repetida.imageId,'50');
+});

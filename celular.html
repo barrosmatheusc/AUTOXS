@@ -214,13 +214,33 @@ $('#identificar').onclick = e => agir(e.target, async () => {
     $('#categoria').value = categorias.find(n => n.toLocaleLowerCase('pt-BR') === atual) || '';
   }).catch(erro => avisar(erro.message));
 });
-const lerFoto = arquivo => new Promise((resolver, rejeitar) => {
-  if (!arquivo) return resolver(null);
-  const leitor = new FileReader();
-  leitor.onload = () => resolver({ nome:arquivo.name, base64:String(leitor.result).split(',')[1] });
-  leitor.onerror = () => rejeitar(new Error('Não foi possível ler a foto.'));
-  leitor.readAsDataURL(arquivo);
-});
+// Foto de câmera pode passar do limite de envio: reduz antes de mandar.
+async function reduzirFoto(arquivo) {
+  if (!arquivo || arquivo.size < 3 * 1024 * 1024 || arquivo.type === 'image/gif') return arquivo;
+  const url = URL.createObjectURL(arquivo);
+  try {
+    const imagem = new Image(); imagem.src = url; await imagem.decode();
+    const escala = Math.min(1, 2560 / Math.max(imagem.naturalWidth, imagem.naturalHeight));
+    const tela = document.createElement('canvas');
+    tela.width = Math.round(imagem.naturalWidth * escala); tela.height = Math.round(imagem.naturalHeight * escala);
+    const desenho = tela.getContext('2d');
+    desenho.fillStyle = '#fff'; desenho.fillRect(0, 0, tela.width, tela.height);
+    desenho.drawImage(imagem, 0, 0, tela.width, tela.height);
+    const menor = await new Promise(pronto => tela.toBlob(pronto, 'image/jpeg', .9));
+    return menor && menor.size < arquivo.size ? new File([menor], arquivo.name.replace(/\.[^.]*$/, '') + '.jpg', { type:'image/jpeg' }) : arquivo;
+  } catch { return arquivo; }
+  finally { URL.revokeObjectURL(url); }
+}
+const lerFoto = async original => {
+  const arquivo = await reduzirFoto(original);
+  return new Promise((resolver, rejeitar) => {
+    if (!arquivo) return resolver(null);
+    const leitor = new FileReader();
+    leitor.onload = () => resolver({ nome:arquivo.name, base64:String(leitor.result).split(',')[1] });
+    leitor.onerror = () => rejeitar(new Error('Não foi possível ler a foto.'));
+    leitor.readAsDataURL(arquivo);
+  });
+};
 $('#revisao').onsubmit = e => {
   e.preventDefault();
   agir($('#preencher'), async () => {

@@ -106,8 +106,11 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
         // Sem foto anexada, não fica esperando a escolha no computador: ela é
         // feita na tela Pendentes do celular.
         const resultado = await enviar({ espaco:'celular', id:id || randomUUID(), campos, semEsperaDeFoto:true,
-          ...(fotoCaminho ? { fotoCaminho, fotoNome:path.basename(fotoCaminho) } : {}) }, progresso);
-        return ['Formulário preenchido. Confira e publique no computador.', ...(resultado.avisos || [])].join(' ');
+          ...(fotoCaminho ? { fotoCaminho, fotoEscolhida:true, fotoNome:path.basename(fotoCaminho) } : {}) }, progresso);
+        const semFoto = fotoCaminho && resultado.foto?.estado !== 'foto-e-metadados-confirmados' &&
+          resultado.foto?.estado !== 'foto-confirmada-metadados-pendentes';
+        return ['Formulário preenchido.', semFoto ? 'A foto não entrou: escolha outra vez em Pendentes.' : 'Abra Pendentes para conferir e enviar.',
+          ...(resultado.avisos || [])].join(' ');
       });
       return {};
     },

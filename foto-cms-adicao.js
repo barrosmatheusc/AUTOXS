@@ -78,13 +78,37 @@ async function lerCartoes(dialog) {
     }).filter(item=>/^\d+$/.test(item.id)), SEL.tituloCartao);
 }
 
+// Acompanha as consultas da galeria (/images/datatable) feitas depois de um filtro.
+function acompanharConsultas(pagina) {
+  const abertas=new Set(); let iniciou=false;
+  const daGaleria=r=>/\/datatable\/?$/.test(new URL(r.url()).pathname);
+  const aoPedir=r=>{ if (daGaleria(r)) { iniciou=true; abertas.add(r); } };
+  const aoTerminar=r=>abertas.delete(r);
+  pagina.on('request',aoPedir); pagina.on('requestfinished',aoTerminar); pagina.on('requestfailed',aoTerminar);
+  return {
+    async concluir(limite) {
+      // Repetir o mesmo termo não gera consulta; por isso a espera curta.
+      const inicio=Date.now()+1200;
+      while(!iniciou && Date.now()<inicio) await pagina.waitForTimeout(100);
+      while(abertas.size && Date.now()<limite) await pagina.waitForTimeout(100);
+    },
+    parar() { pagina.off('request',aoPedir); pagina.off('requestfinished',aoTerminar); pagina.off('requestfailed',aoTerminar); }
+  };
+}
+
 async function filtrarAcervo(dialog, termo) {
   const filtro=dialog.locator(SEL.filtro);
   if (typeof filtro.count !== 'function') return;
   if (await filtro.count().catch(()=>0)!==1) return;
-  await filtro.fill(String(termo || ''));
-  await filtro.press('Enter');
   const limite=Date.now()+ESPERA;
+  const consulta=acompanharConsultas(dialog.page());
+  try {
+    await filtro.fill(String(termo || ''));
+    await filtro.press('Enter');
+    // A busca é feita no servidor: sem esperar a resposta, a lista antiga
+    // parada na tela seria tomada como o resultado novo.
+    await consulta.concluir(limite);
+  } finally { consulta.parar(); }
   let marca=''; let iguais=0;
   while(Date.now()<limite) {
     const atual=JSON.stringify(await lerCartoes(dialog));
@@ -123,7 +147,24 @@ async function selecionarPorId(aba, dialog, id, {nome=''}={}) {
   return {ok:true,estado:'selecionada',imageId:final,publicada:false,reutilizada:anterior===final};
 }
 
-async function encontrarEnviada(dialog,identidade,nomeArquivo) {
+const mesmoNome=(a,b)=>normalizar(a).localeCompare(normalizar(b),'pt-BR',{sensitivity:'base'})===0;
+
+// Procura a imagem recém-enviada pelo nome até ela aparecer na galeria. Outras
+// buscas (do próprio site ou da ajuda de fotos) podem trocar o filtro no meio.
+async function procurarPeloNome(dialog,nome) {
+  const filtro=dialog.locator(SEL.filtro);
+  const limite=Date.now()+ESPERA;
+  await filtrarAcervo(dialog,nome);
+  for(;;) {
+    const itens=await lerCartoes(dialog);
+    const exatos=itens.filter(item=>mesmoNome(item.nome,nome));
+    if (exatos.length || Date.now()>=limite) return {itens,exatos};
+    await dialog.page().waitForTimeout(400);
+    if (await filtro.count()===1 && await filtro.inputValue()!==nome) await filtrarAcervo(dialog,nome);
+  }
+}
+
+async function encontrarEnviada(dialog,identidade,nomeArquivo,{legenda='',anteriores=new Set()}={}) {
   if (identidade.id) {
     const direto=dialog.locator(`${SEL.cartao}[data-id="${identidade.id}"]`);
     if (typeof direto.count==='function' && await direto.count()===1)
@@ -148,10 +189,12 @@ async function encontrarEnviada(dialog,identidade,nomeArquivo) {
     if (porCaminho.length>1) return null;
   }
   if (nomeArquivo) {
-    await filtrarAcervo(dialog,nomeArquivo); itens=await lerCartoes(dialog);
-    const exatos=itens.filter(item=>item.nome.localeCompare(nomeArquivo,'pt-BR',{sensitivity:'base'})===0);
-    const candidatos=exatos.length?exatos:itens;
-    if (candidatos.length===1) return candidatos[0];
+    // Quando o site já tem a mesma foto, ele não cria outra: devolve a legenda da existente.
+    const nome=legenda || nomeArquivo;
+    const {itens:achados,exatos}=await procurarPeloNome(dialog,nome);
+    if (exatos.length) return exatos.length===1 ? exatos[0] : null;
+    // Sem nome igual, só aceita uma imagem única que não estava na lista antes do envio.
+    if (achados.length===1 && !anteriores.has(achados[0].id)) return achados[0];
   }
   return null;
 }
@@ -163,6 +206,7 @@ async function enviarESelecionar(aba, caminhoLocal) {
   const acervo=await abrirAcervo(aba); if(!acervo.ok) return acervo;
   const campo=aba.locator(SEL.campoArquivo);
   if (await campo.count()!==1) return falha('upload',`O campo ${SEL.campoArquivo} não foi encontrado.`);
+  const anteriores=new Set((await lerCartoes(acervo.dialog)).map(item=>item.id));
   let retorno=null;
   const resposta=aba.waitForResponse(r=>r.request().method()==='POST'&&r.url().startsWith(URL_UPLOAD),{timeout:ESPERA_UPLOAD})
     .then(async r=>{let corpo;try{corpo=await r.json();}catch{corpo=await r.text().catch(()=>'');}retorno={status:r.status(),corpo};},()=>{});
@@ -170,7 +214,8 @@ async function enviarESelecionar(aba, caminhoLocal) {
   if (!retorno) return falha('upload','O CMS não confirmou o upload da fotografia.');
   if (retorno.status>=400) return falha('upload',`O CMS recusou o upload (HTTP ${retorno.status}).`);
   const identidade=extrairIdentidade(retorno.corpo);
-  const encontrada=await encontrarEnviada(acervo.dialog,identidade,path.basename(caminhoLocal));
+  const encontrada=await encontrarEnviada(acervo.dialog,identidade,path.basename(caminhoLocal),
+    {legenda:normalizar(retorno.corpo?.caption),anteriores});
   if (!encontrada) return falha('identificar-upload','O upload foi recebido, mas a imagem criada não ficou identificada de forma única. Selecione-a manualmente.',{respostaStatus:retorno.status});
   const selecao=await selecionarPorId(aba,acervo.dialog,encontrada.id,{nome:encontrada.nome});
   return selecao.ok?{...selecao,arquivo:path.basename(caminhoLocal),
@@ -277,7 +322,8 @@ function criarPreparadorFotos(preferenciasLocais, { permitirMetadados = true } =
   return async (aba, entrada, log=async()=>{}) => {
     const campos=entrada.campos||{};
     const preferencias=await preferenciasLocais.ler();
-    const padrao=localizarFotoClima(preferencias,campos);
+    // A foto anexada pelo operador vale mais que a foto padrão da cidade.
+    const padrao=entrada.fotoEscolhida ? null : localizarFotoClima(preferencias,campos);
     let selecao;
     if (padrao) {
       await log(`Selecionando fotografia padrão de ${padrao.cidade}…`);
