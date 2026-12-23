@@ -287,6 +287,8 @@ footer { color: #91a79b; font-size: 13px; line-height: 1.65; padding: 22px 12px 
     <p class="explicacao">Combine com a outra pessoa qual página cada um vai usar. Serão conferidas as matérias da página escolhida somente acima de “Quanto foi o jogo Brasil x Japão hoje? Veja resultado dos gols” (14/10/2025). Essa matéria e as seguintes não serão abertas.</p>
     <div class="acoes"><button type="button" data-pagina="1">Página 1</button><button type="button" data-pagina="2">Página 2</button></div>
     <label><input id="atualizacao-discreta" type="checkbox"> Executar em modo Discreto (sem trazer o Chrome para primeiro plano)</label>
+    <label><input id="claude-fotos" type="checkbox" disabled> O Claude escolhe sozinho as fotos que faltarem</label>
+    <p id="claude-fotos-estado" class="recado" role="status"></p>
     <p class="recado">A escolha não reserva as matérias. No modo normal, o Chrome aparece para você acompanhar e revisar a atualização.</p>
   </div>
 </dialog>
@@ -390,7 +392,26 @@ botao.addEventListener('click', () => {
   if (botao.disabled || escolhaPagina.open) return;
   document.querySelector('#atualizacao-discreta').checked = false;
   escolhaPagina.showModal();
+  void opcaoClaude();
 });
+const caixaClaude = document.querySelector('#claude-fotos');
+// Sem argumento só lê; a mesma opção aparece no celular.
+async function opcaoClaude(ligado) {
+  const estado = document.querySelector('#claude-fotos-estado');
+  caixaClaude.disabled = true;
+  try {
+    const resposta = await window.celularAutoXS?.('claudeFotos', { ligado });
+    if (!resposta?.ok) throw new Error(resposta?.mensagem || 'Reinicie o AutoXS para usar a escolha de fotos.');
+    caixaClaude.checked = resposta.ligado;
+    caixaClaude.disabled = false;
+    estado.textContent = !resposta.instalado ? 'Falta ligar o Claude neste computador: abra “LIGAR CLAUDE NAS FOTOS”.'
+      : resposta.ligado ? 'Você confere cada foto na aba da matéria antes de enviar.' : 'Desligado: as matérias sem foto ficam para você.';
+  } catch (erro) {
+    if (typeof ligado === 'boolean') caixaClaude.checked = !ligado;
+    estado.textContent = erro.message;
+  }
+}
+caixaClaude.addEventListener('change', () => void opcaoClaude(caixaClaude.checked));
 document.querySelector('#cancelar-pagina').addEventListener('click', () => escolhaPagina.close());
 escolhaPagina.querySelectorAll('[data-pagina]').forEach(b => b.addEventListener('click', async () => {
   const modo = document.querySelector('#atualizacao-discreta').checked ? 'discreto' : 'visivel';

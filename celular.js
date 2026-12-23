@@ -75,10 +75,12 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
     if (dados) return dados;
     try { dados = JSON.parse(await fs.readFile(arquivo, 'utf8')); } catch { dados = {}; }
     // Arquivos antigos (com PIN) são descartados.
-    if (!dados.credencial?.hash) dados = { ativo:false };
+    // A escolha de fotos vale mesmo em computador que nunca ligou o celular.
+    if (!dados.credencial?.hash) dados = { ativo:false, ...(dados.claudeFotos === false ? { claudeFotos:false } : {}) };
     return dados;
   }
   const salvar = () => fs.writeFile(arquivo, JSON.stringify(dados, null, 2));
+  const situacaoClaude = () => ({ ligado:dados.claudeFotos !== false, instalado:claudeInstalado() });
 
   function iniciarTarefa(trilha, rotulo, executar) {
     if (tarefas[trilha]?.ocupada) throw new Error('Já existe uma operação dessas em andamento. Aguarde terminar.');
@@ -96,7 +98,7 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
     async estado() {
       const nova = tarefas.preencher;
       if (nova?.materiaId && pendentes.foiEnviada(nova.materiaId)) Object.assign(nova, { enviada:true, resultado:'Enviada ao site.' });
-      return { tarefas, fila:pendentes.fila(), claude:{ ligado:dados.claudeFotos !== false, instalado:claudeInstalado() } };
+      return { tarefas, fila:pendentes.fila(), claude:situacaoClaude() };
     },
     async atualizar({ pagina }) {
       if (pagina !== 1 && pagina !== 2) throw new Error('Escolha Página 1 ou Página 2.');
@@ -301,6 +303,12 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
       dados.sessoes = [];
       await salvar();
       return situacao();
+    },
+    // Caixa do painel do computador; é a mesma opção que aparece no celular.
+    async claudeFotos({ ligado } = {}) {
+      await carregar();
+      if (typeof ligado === 'boolean') { dados.claudeFotos = ligado; await salvar(); }
+      return situacaoClaude();
     },
     // Usado pelo Atualizar, com ou sem o controle pelo celular ligado.
     fotosClaude:{

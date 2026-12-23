@@ -52,7 +52,7 @@ async function criarPainelManual(context, atualizar, enviarAoSite, janelaAdicao 
   });
   await painel.exposeBinding('celularAutoXS', async ({ frame }, acao, entrada) => {
     if (frame !== painel.mainFrame() || frame.url() !== url) return { ok:false, mensagem:'Abra o painel local do AutoXS.' };
-    if (!controleCelular || !['estado', 'ligar', 'desligar', 'definirAcesso'].includes(acao))
+    if (!controleCelular || !['estado', 'ligar', 'desligar', 'definirAcesso', 'claudeFotos'].includes(acao))
       return { ok:false, mensagem:'O controle pelo celular não está disponível nesta execução.' };
     try { return { ok:true, ...await controleCelular[acao](entrada) }; }
     catch (erro) { return { ok:false, mensagem:erro.message || 'Não foi possível alterar o controle pelo celular.' }; }
