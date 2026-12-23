@@ -248,7 +248,8 @@ function criarEnvioAoSite(context, garantirLogin, prepararFotos = async () => {}
   };
   const espacos = new Map();
   function obterEspaco(numero) {
-    if (!Number.isInteger(numero) || numero < 1 || numero > 4) throw new Error('Escolha um dos quatro espaços de adição.');
+    // 'celular' é o espaço próprio do controle remoto, com aba separada.
+    if (numero !== 'celular' && (!Number.isInteger(numero) || numero < 1 || numero > 4)) throw new Error('Escolha um dos quatro espaços de adição.');
     if (!espacos.has(numero)) {
       espacos.set(numero, criarEnvioIndividual(context, loginSerializado, prepararFotos, criarAba, aoEvento));
     }

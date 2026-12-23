@@ -250,6 +250,14 @@ footer { color: #91a79b; font-size: 13px; line-height: 1.65; padding: 22px 12px 
   <footer>Matérias da página escolhida · Somente acima da matéria do jogo Brasil x Japão<br>Busca de fotos por palavra-chave, com 100 resultados por página.</footer>
 </div><div id="divisor-paineis" class="divisor-paineis" role="separator" tabindex="0" aria-label="Ajustar largura dos painéis" aria-orientation="vertical" aria-controls="coluna-automacao coluna-producao" aria-valuemin="320" aria-valuemax="440" aria-valuenow="440"></div><section class="coluna-producao" id="coluna-producao" aria-label="Produção AutoXS"><iframe title="Produção AutoXS"></iframe></section></main>
 <button id="reiniciar-autoxs" type="button" title="Reiniciar o AutoXS" aria-label="Reiniciar o AutoXS">⟳</button>
+<button id="abrir-celular" type="button" title="Controle pelo celular" aria-label="Controle pelo celular" aria-haspopup="dialog">📱</button>
+<dialog id="celular" class="materia-dialog" aria-labelledby="celular-titulo">
+  <header><h2 id="celular-titulo">Controle pelo celular</h2><button id="celular-fechar" class="secundario fechar" type="button" aria-label="Fechar">×</button></header>
+  <p id="celular-estado" role="status"></p>
+  <form id="celular-acesso"><label>Usuário<input id="celular-usuario" autocomplete="off" required minlength="3"></label><label>Senha (mínimo 10 caracteres)<input id="celular-senha" type="password" autocomplete="new-password" required minlength="10"></label><button type="submit" class="secundario">Salvar usuário e senha</button></form>
+  <div id="celular-dados" hidden><ul id="celular-enderecos"></ul><p>Desligar ou trocar a senha desconecta todos os celulares.</p></div>
+  <div class="acoes"><button id="celular-chave" type="button">Ligar</button></div>
+</dialog>
 <button id="abrir-configuracoes" type="button" title="Configurações" aria-label="Configurações" aria-haspopup="dialog" aria-controls="configuracoes">⚙</button>
 <dialog id="configuracoes" aria-labelledby="configuracoes-titulo">
   <header class="config-cabecalho"><h2 id="configuracoes-titulo">Configurações</h2><button id="fechar-configuracoes" type="button" aria-label="Fechar configurações">×</button></header>
@@ -317,6 +325,7 @@ window.confirmarAutoXS = texto => new Promise(resolve => {
 });
 </script>
 <script src="divisor-paineis.js"></script>
+<script src="painel-celular.js"></script>
 <script>
 const botao = document.querySelector('#atualizar');
 const botaoAdicao = document.querySelector('#adicionar');

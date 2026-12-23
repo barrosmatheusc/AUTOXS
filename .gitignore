@@ -14,6 +14,8 @@ backups/hermes-memoria-*.json
 preferencias-autoxs.json
 config-local.json
 config-local.json.example
+celular.json
+autoxs-erros.log*
 AUTOXS_DADOS_*.json
 **/canva-config.json
 *.pem

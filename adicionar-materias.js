@@ -276,6 +276,11 @@
     entrada.setAttribute('aria-busy', String(analisandoGemini));
     atualizarFechar();
   }
+  bruto.addEventListener('paste', () => {
+    if (bruto.value.trim() || materiaAtual.campos) return;
+    // O texto colado só entra no campo depois deste evento.
+    setTimeout(() => { if (bruto.value.trim() && !$('#identificar-campos').disabled) $('#identificar-campos').click(); }, 0);
+  });
   bruto.addEventListener('input', () => {
     materiaAtual.texto = bruto.value; $('#recado-entrada').textContent = ''; atualizarContinuar();
     definirEstado(bruto.value.trim() ? 'Em edição' : 'Livre', bruto.value.trim() ? 'identificada' : 'livre');

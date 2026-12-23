@@ -21,6 +21,9 @@ const { conferirArteDaSputnik } = require('./arte-sputnik');
 const { prepararImagensAgenciaBrasil, analisarImagensAgenciaBrasil, extrairHtmlRequisicao } = require('./agencia-brasil-imagens');
 const { lerCategoriaAtual, podeGerarImagemRJ, gerarImagemRJ, gerarImagemPorSolicitacao, imagemEmGeracao } = require('./imagem-rj');
 const { carregarIntegracaoLocal } = require('./integracao-local');
+const { criarControleCelular } = require('./celular');
+const { protegerContraQuedas, registrarErro } = require('./registro-erros');
+const { esperarListagemEstavel } = require('./espera-listagem');
 const integracaoLocal = carregarIntegracaoLocal();
 const filaHermes = integracaoLocal?.filaHermes;
 const conferirCandidata = integracaoLocal?.conferirCandidata;
@@ -1081,6 +1084,8 @@ async function executar() {
   const instalarFerramentasEditorais = acompanharFerramentasEditorais(context);
   const sessaoDiscreta = criarSessaoAtualizacaoDiscreta(chromium, path.join(__dirname, 'perfil-atualizacao-discreta'));
   const instaladoresDiscretos = new WeakMap();
+  // Abas do modo discreto também aparecem na tela do celular.
+  const contextosDiscretos = new Set();
   const motivosEnvio = new WeakMap();
   let encerramentoAutoXS = null;
   let encerrarBuscas = async () => {};
@@ -1375,9 +1380,7 @@ async function executar() {
 
     } catch {}
 
-    await page.waitForTimeout(
-      5000
-    );
+    await esperarListagemEstavel(page);
 
     console.log(
       '✅ Fila atualizada.'
@@ -1434,7 +1437,14 @@ async function executar() {
   const seletorFotosCms = criarSeletorFotosCms({ criarAba:() => janelaAdicao.newPage(), garantirLogin });
   const envioAoSite = criarEnvioAoSite(context, garantirLogin, prepararFotosAdicao,
     () => janelaAdicao.newPage(), registrarAdicao);
-  await criarPainelManual(context, async (progresso, paginaEscolhida, modo = 'visivel') => {
+  let conferenciaEmAndamento = false;
+  const exclusiva = tarefa => async (...args) => {
+    if (conferenciaEmAndamento) throw new Error('Uma conferência já está em andamento.');
+    conferenciaEmAndamento = true;
+    try { return await tarefa(...args); }
+    finally { conferenciaEmAndamento = false; }
+  };
+  const atualizarMaterias = exclusiva(async (progresso, paginaEscolhida, modo = 'visivel') => {
     if (paginaEscolhida !== 1 && paginaEscolhida !== 2) throw new Error('Escolha Página 1 ou Página 2 antes de atualizar.');
     const discreto = modo === 'discreto';
     const trazerParaFrente = modo === 'visivel';
@@ -1442,6 +1452,7 @@ async function executar() {
     let paginaTrabalho;
     if (discreto) {
       contextoTrabalho = await sessaoDiscreta.obterContexto();
+      contextosDiscretos.add(contextoTrabalho);
       if (!instaladoresDiscretos.has(contextoTrabalho)) {
         instaladoresDiscretos.set(contextoTrabalho, acompanharFerramentasEditorais(contextoTrabalho));
       }
@@ -1577,8 +1588,18 @@ async function executar() {
       return { estado:'erro', motivo:erro.message };
     });
     return resumo;
-  }, envioAoSite,
-  janelaAdicao, historico, compartilhamento, buscadorLinks, undefined, undefined, integracaoLocal, seletorFotosCms);
+  });
+  const controleCelular = criarControleCelular({ atualizar:atualizarMaterias, enviar:envioAoSite,
+    compartilhamento, reiniciar:() => process.emit('autoxs:reiniciar'),
+    abas:() => [context, ...contextosDiscretos].flatMap(contexto => contexto.pages()),
+    lerSituacao:lerPendencias,
+    enviarPagina:(aba, informar) => enviarMateria(aba, false, informar) });
+  context.on('close', () => { void controleCelular.encerrar(); });
+  await criarPainelManual(context, atualizarMaterias, envioAoSite,
+  janelaAdicao, historico, compartilhamento, buscadorLinks, undefined, undefined, integracaoLocal, seletorFotosCms, controleCelular);
+  await controleCelular.retomar()
+    .then(situacao => { if (situacao.ativo) console.log('📱 Controle pelo celular ligado.'); })
+    .catch(erro => console.warn('[AUTOXS] Controle pelo celular: ' + erro.message));
   // Ponte opcional do Cayo: atende pedidos de matéria deixados em arquivo e usa
   // o MESMO preenchimento do painel. Ausente, o AutoXS roda exatamente igual.
   let ponteCayo = null;
@@ -1630,8 +1651,11 @@ async function executar() {
 }
 
 if (require.main === module) {
+  protegerContraQuedas();
   executar().catch(erro => {
+    registrarErro('abertura', erro);
     console.error('Não foi possível continuar. Confira se o navegador está aberto e se o sistema está acessível.');
+    console.error('Detalhe: ' + erro.message);
     process.exitCode = 1;
   });
 }

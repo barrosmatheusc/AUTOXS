@@ -292,6 +292,8 @@ function criarPreparadorFotos(preferenciasLocais, { permitirMetadados = true } =
         if (busca.estado==='encontrada') caminho=busca.escolhida.caminho;
         else buscaPendente=busca;
       }
+      if (!caminho && entrada.semEsperaDeFoto)
+        return {estado:'sem-foto-automatica',avisos:['Escolha a foto na tela Pendentes do celular.']};
       if (!caminho) {
         const informados=metadadosInformados(campos);
         if (!informados.legenda && !informados.credito)

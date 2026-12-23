@@ -15,7 +15,7 @@ const { identificarInstalacao } = require('./instalacao-autoxs');
 const { salvarExportacao } = require('./dados-transferencia-arquivo');
 const { carregarIntegracaoLocal } = require('./integracao-local');
 
-async function criarPainelManual(context, atualizar, enviarAoSite, janelaAdicao = criarGrupoJanelas(context), historico = null, compartilhamentoExterno = null, buscadorLinks = null, geradorMateriasExterno = null, processadorVideosExterno = null, integracaoLocal = carregarIntegracaoLocal(), seletorFotosCms = null) {
+async function criarPainelManual(context, atualizar, enviarAoSite, janelaAdicao = criarGrupoJanelas(context), historico = null, compartilhamentoExterno = null, buscadorLinks = null, geradorMateriasExterno = null, processadorVideosExterno = null, integracaoLocal = carregarIntegracaoLocal(), seletorFotosCms = null, controleCelular = null) {
   const painel = context.pages().find(p => p.url() === 'about:blank') || await context.newPage();
   const url = pathToFileURL(path.join(__dirname, 'painel-manual.html')).href;
   const urlAdicao = pathToFileURL(path.join(__dirname, 'adicionar-painel.html')).href;
@@ -49,6 +49,13 @@ async function criarPainelManual(context, atualizar, enviarAoSite, janelaAdicao 
     // O autoxs.js fecha tudo e abre o AUTOXS.bat de novo.
     if (!process.emit('autoxs:reiniciar')) return { ok:false, mensagem:'Reinicie o AutoXS manualmente desta vez.' };
     return { ok:true };
+  });
+  await painel.exposeBinding('celularAutoXS', async ({ frame }, acao, entrada) => {
+    if (frame !== painel.mainFrame() || frame.url() !== url) return { ok:false, mensagem:'Abra o painel local do AutoXS.' };
+    if (!controleCelular || !['estado', 'ligar', 'desligar', 'definirAcesso'].includes(acao))
+      return { ok:false, mensagem:'O controle pelo celular não está disponível nesta execução.' };
+    try { return { ok:true, ...await controleCelular[acao](entrada) }; }
+    catch (erro) { return { ok:false, mensagem:erro.message || 'Não foi possível alterar o controle pelo celular.' }; }
   });
   await painel.exposeBinding('configuracoesAutoXS', async ({ frame }, pedido = {}) => {
     if (frame !== painel.mainFrame() || frame.url() !== url)
