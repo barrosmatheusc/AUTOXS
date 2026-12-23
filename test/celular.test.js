@@ -157,3 +157,11 @@ test('link colado vira o texto pronto, com o chapéu achado na lista do site', a
   assert.match(await pagina.locator('#aviso').textContent(), /Somente links/);
   assert.equal(await pagina.locator('.texto-pronto').count(), 0);
 });
+
+test('página 2 sem matérias explica o motivo em vez de mostrar zero enviadas', async t => {
+  const { porta } = await ligado(t, { atualizar:async () => ({ enviadas:0, pendentes:0, aviso:'A página 2 não tem matéria para atualizar.' }) });
+  const auth = { 'X-AutoXS':(await login(porta)).token };
+  await pedir(porta, '/api/atualizar', { pagina:2 }, auth);
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal((await pedir(porta, '/api/estado', {}, auth)).tarefas.atualizar.resultado, 'A página 2 não tem matéria para atualizar.');
+});

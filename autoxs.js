@@ -1475,10 +1475,13 @@ async function executar() {
     const estadoPrimeira = {};
     let candidatas = await coletarMaterias(paginaTrabalho, estadoPrimeira);
     let estadoEscolhida = estadoPrimeira;
+    let avisoPagina = '';
     if (paginaEscolhida === 2) {
       if (estadoPrimeira.limiteEncontrado) {
+        avisoPagina = 'A página 2 não tem matéria para atualizar: o limite (Brasil x Japão) já aparece na página 1' +
+          (candidatas.length ? `, onde estão as ${candidatas.length} pendentes. Escolha a página 1.` : '.');
         candidatas = [];
-        await progresso('A matéria do jogo do Brasil já está na página 1. A página 2 fica abaixo do limite.');
+        await progresso(avisoPagina);
       } else {
         await progresso('Selecionando a página 2…');
         await selecionarPaginaListagem(paginaTrabalho, 2);
@@ -1558,6 +1561,7 @@ async function executar() {
       log: async mensagem => { console.log(mensagem); await progresso(mensagem); }
     });
     console.log(`\nConferência concluída: ${resumo.enviadas} enviadas; ${resumo.pendentes} para conferir manualmente.`);
+    if (avisoPagina) resumo.aviso = avisoPagina;
     // FASE 2 — o lote acabou (inclusive as gerações pendentes). Só agora o
     // Hermes assume, uma matéria por vez, sem disputar o navegador com o lote.
     if (filaHermes) resumo.hermes = await filaHermes.processar({

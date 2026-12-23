@@ -96,6 +96,7 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
       if (pendentes.ocupada()) throw new Error('O computador ainda está terminando as matérias da fila. Aguarde e tente de novo.');
       iniciarTarefa('atualizar', `Atualizar página ${pagina}`, async progresso => {
         const resumo = await atualizar(progresso, pagina, 'discreto');
+        if (resumo.aviso) return resumo.aviso;
         return `${resumo.enviadas} enviadas; ${resumo.pendentes} para conferir no computador.`;
       });
       return {};

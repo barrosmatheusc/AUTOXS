@@ -426,7 +426,7 @@ async function atualizarPagina(pagina, modo = 'visivel') {
     document.querySelector('#pendentes').textContent = resultado.resumo.pendentes;
     document.querySelector('#resumo').hidden = false;
     document.querySelector('#etapa').textContent = 'Página ' + pagina + ' · Rodada concluída';
-    document.querySelector('#status').textContent = resultado.resumo.abertas
+    document.querySelector('#status').textContent = resultado.resumo.aviso ? resultado.resumo.aviso : resultado.resumo.abertas
       ? (modo === 'visivel' ? 'Confira as abas que ficaram abertas. Clique em Atualizar quando quiser conferir a fila novamente.' :
         modo === 'discreto' ? (resultado.resumo.pendentes
           ? 'Confira as abas pendentes na janela do Chrome. Após revisar, envie pelo botão do CMS; a aba será fechada quando o envio for confirmado.'
