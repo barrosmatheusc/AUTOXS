@@ -91,3 +91,34 @@ test('revisão edita e inicia nova matéria sem salvar rascunhos ou executar atu
   assert.equal(chamadas,0);assert.equal(rede,0);
  } finally {await browser.close();}
 });
+
+test('colar o texto não identifica os campos sozinho; a identificação espera o botão',async()=>{
+ const browser=await chromium.launch({channel:'msedge',headless:true});
+ try {
+  const context=await browser.newContext({viewport:{width:1200,height:920}});
+  let rede=0;
+  await context.route(/^https?:/, async route=>{rede++;await route.abort();});
+  const p=await criarPainelManual(context,async()=>{});
+  const janelaAdicao=context.waitForEvent('page');
+  await p.getByRole('button',{name:'Adicionar matérias',exact:true}).click();
+  const adicao=await janelaAdicao;
+  await adicao.waitForURL('**/adicionar-painel.html');
+  const quadro=adicao.locator('.editor-materia').first();
+  // Reproduz a colagem de verdade: o evento 'paste' chega com o campo ainda
+  // vazio e o texto só aparece no campo depois dele.
+  await quadro.getByLabel('Texto recebido',{exact:true}).evaluate((campo,texto)=>{
+   campo.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true}));
+   campo.value=texto;
+   campo.dispatchEvent(new Event('input',{bubbles:true}));
+  },exemplo);
+  await adicao.waitForTimeout(300);
+  assert.equal(await quadro.getByLabel('Texto recebido',{exact:true}).inputValue(),exemplo);
+  assert.equal(await quadro.locator('[data-ref=revisao-materia]').isVisible(),false);
+  assert.equal(await quadro.locator('[data-ref=campos-identificados]').textContent(),'');
+  // E o botão continua identificando quando o operador pede.
+  await quadro.getByRole('button',{name:'Identificar campos',exact:true}).click();
+  assert.equal(await quadro.locator('[data-ref=revisao-materia]').isVisible(),true);
+  assert.equal(await quadro.locator('[data-campo=titulo] .valor').textContent(),'Rio Largo tem possibilidade de chuva e máxima prevista de 28°C');
+  assert.equal(rede,0);
+ } finally {await browser.close();}
+});
