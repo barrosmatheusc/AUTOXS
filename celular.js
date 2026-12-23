@@ -129,8 +129,9 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
       const candidatos = await compartilhamento.consultarCandidatos();
       return { materias:candidatos.slice(0, 30).map(({ url, titulo, chapeu }) => ({ url, titulo, chapeu })) };
     },
-    async texto({ url }) {
-      const materia = await compartilhamento.consultarMateria({ url });
+    async texto({ url, titulo, chapeu }) {
+      // O chapéu só aparece na lista do site, não na página da matéria.
+      const materia = await compartilhamento.consultarMateria({ url, titulo, chapeu });
       if (!materia.ok) throw new Error(materia.mensagem);
       return { texto:materia.texto };
     },

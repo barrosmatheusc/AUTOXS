@@ -6,6 +6,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { criarControleCelular, enderecosDaRede, hostPermitido, guardarFoto } = require('../celular');
 const { esperarListagemEstavel } = require('../espera-listagem');
+const { montarTextoCompartilhamento } = require('../compartilhar-materias');
+const { chromium } = require('playwright');
 
 const SENHA = 'senha-de-teste-123';
 
@@ -111,4 +113,21 @@ test('a espera da listagem termina quando a página para de mudar', async () => 
   await esperarListagemEstavel({ evaluate:async () => { leituras++; return leituras < 3 ? String(leituras) : 'pronta'; },
     waitForTimeout:async () => {} });
   assert.equal(leituras, 7);
+});
+
+test('o texto para compartilhar leva o chapéu que aparece na lista do site', async t => {
+  const materia = { url:'https://www.tribunadosertao.com.br/x/2026/12/23/1-a', titulo:'Título', chapeu:'POLÍTICA' };
+  const { porta } = await ligado(t, { compartilhamento:{ consultarCandidatos:async () => [materia],
+    consultarMateria:async m => ({ ok:true, texto:montarTextoCompartilhamento(m) }) } });
+  const navegador = await chromium.launch({ channel:'msedge', headless:true }); t.after(() => navegador.close());
+  const pagina = await navegador.newPage();
+  await pagina.addInitScript(() => { navigator.clipboard.writeText = async texto => { window.copiado = texto; }; });
+  await pagina.goto(`http://127.0.0.1:${porta}/`);
+  await pagina.locator('#usuario').fill('redacao'); await pagina.locator('#senha').fill(SENHA); await pagina.keyboard.press('Enter');
+  await pagina.locator('[data-ir=links]').click();
+  await pagina.locator('#carregar-links').click();
+  await pagina.getByRole('button', { name:'Preparar texto' }).click();
+  await pagina.getByRole('button', { name:'Copiar' }).click();
+  await pagina.waitForFunction(() => window.copiado);
+  assert.equal(await pagina.evaluate(() => window.copiado), `*POLÍTICA*\n\n*Título*\n\n${materia.url}`);
 });

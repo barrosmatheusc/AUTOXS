@@ -271,7 +271,7 @@ $('#carregar-links').onclick = e => agir(e.target, async () => {
     // Dois toques: o celular só deixa copiar ou compartilhar logo após um toque.
     botao.onclick = () => agir(botao, async () => {
       if (!texto) {
-        texto = (await pedir('texto', { url:m.url })).texto;
+        texto = (await pedir('texto', { url:m.url, titulo:m.titulo, chapeu:m.chapeu })).texto;
         botao.textContent = 'Enviar no WhatsApp';
         const link = document.createElement('button'); link.className = 'sec'; link.textContent = 'Copiar';
         link.onclick = () => agir(link, async () => { await copiar(texto); avisar('Texto copiado.'); });
