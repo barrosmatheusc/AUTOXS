@@ -7,6 +7,7 @@ const { EventEmitter } = require('node:events');
 const { PassThrough } = require('node:stream');
 const { chromium } = require('playwright');
 const { localizarClaude, ambienteDaAssinatura, perguntarAoClaude, escolherComClaude } = require('../escolha-claude');
+const { criarRegistroClaude } = require('../registro-claude');
 const { criarControleCelular } = require('../celular');
 
 function claudeFalso(eventos) {
@@ -72,6 +73,14 @@ test('prefere a foto direta, aceita ilustrativa e recusa número inexistente', a
   for (const ruim of [{ foto:0, tipo:'nenhuma' }, { foto:7, tipo:'direta' }, { foto:1, tipo:'nenhuma' }])
     assert.equal((await escolherComClaude(materia, buscar, { perguntar:montar(ruim) })).foto, null);
   assert.equal((await escolherComClaude(materia, async () => [], { perguntar:montar({}) })).foto, null);
+});
+
+test('o registro guarda uma linha por escolha', async t => {
+  const pasta = await fs.mkdtemp(path.join(os.tmpdir(), 'autoxs-registro-')); t.after(() => fs.rm(pasta, { recursive:true, force:true }));
+  const arquivo = path.join(pasta, 'c.log');
+  const registrar = criarRegistroClaude(arquivo);
+  registrar('escolheu 7\n(Sala)'); registrar('erro: x');
+  assert.match(await fs.readFile(arquivo, 'utf8'), /^\S+Z escolheu 7 \(Sala\)\n\S+Z erro: x\n$/);
 });
 
 const pagina = titulo => `<!doctype html><meta charset="utf-8">

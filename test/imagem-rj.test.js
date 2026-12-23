@@ -1,8 +1,7 @@
 const {test,before,after}=require('node:test');
 const assert=require('node:assert/strict');
 const {chromium}=require('playwright');
-const {lerCategoriaAtual,podeGerarImagemRJ,gerarImagemRJ,gerarImagemPorSolicitacao,imagemEmGeracao}=require('../imagem-rj');
-const {processarLote}=require('../autoxs');
+const {lerCategoriaAtual,gerarImagemPorSolicitacao,imagemEmGeracao}=require('../imagem-rj');
 const {mostrarAjudaFotos}=require('../ajuda-fotos');
 let browser;
 before(async()=>{browser=await chromium.launch({channel:'msedge',headless:true});});
@@ -35,11 +34,6 @@ async function prepararLegenda(page, status = 200, padraoInicial = false) {
  },{titulo:tituloCompleto, padraoInicial});
 }
 
-test('só autoriza RJ em Foco com ausência de foto confirmada',()=>{
- assert.equal(podeGerarImagemRJ('RJ em Foco',false),true);
- for(const [categoria,imagem] of [['Política',false],['',false],['RJ em Foco',true],['RJ em Foco',null]]) assert.equal(podeGerarImagemRJ(categoria,imagem),false);
-});
-
 for (const status of [200, 500]) test(`geração copia o título completo, confere a resposta ${status} da legenda e não envia a matéria`,async()=>{
  const context=await browser.newContext();
  const page=await context.newPage();
@@ -54,41 +48,20 @@ for (const status of [200, 500]) test(`geração copia o título completo, confe
   assert.equal(await lerCategoriaAtual(page),'RJ em Foco');
   const foto=async aba=>({temImagem:await aba.evaluate(()=>Boolean(window.temImagem))});
   if(status===500){
-   await assert.rejects(gerarImagemRJ(page,foto), /não confirmou o salvamento da legenda/);
-   await assert.rejects(gerarImagemRJ(page,foto), /não confirmou o salvamento da legenda/);
+   await assert.rejects(gerarImagemPorSolicitacao(page,foto), /não confirmou o salvamento da legenda/);
+   await assert.rejects(gerarImagemPorSolicitacao(page,foto), /não confirmou o salvamento da legenda/);
    assert.equal(await page.evaluate(()=>window.geracoes),1);
    assert.equal(await page.evaluate(()=>Boolean(window.enviou)),false);
    assert.equal(await page.locator('#editar-legenda').isVisible(),true);
    return;
   }
-  assert.equal(await gerarImagemRJ(page,foto),true);
+  assert.equal(await gerarImagemPorSolicitacao(page,foto),true);
   assert.equal(await page.evaluate(()=>window.legendaSalva),tituloCompleto);
-  assert.equal(await gerarImagemRJ(page,foto),true);
+  assert.equal(await gerarImagemPorSolicitacao(page,foto),true);
   assert.deepEqual(await page.evaluate(()=>({total:window.geracoes,prompt:window.promptUsado,enviou:Boolean(window.enviou)})),{total:1,prompt:'nb-1',enviou:false});
  }finally{await context.close();}
 });
 
-test('a rodada deixa a matéria com imagem gerada aberta para revisão, sem envio',async()=>{
- let envios=0, geracoes=0, buscas=0;
- const resumo=await processarLote([{titulo:'Teste RJ',data:'01/01/2026'}],{
-  abrir:async()=>({close:async()=>{throw new Error('Não deve fechar');}}),
-  ler:async()=>({temChapeu:true,temImagem:false,categoria:'RJ em Foco'}),
-  gerarImagem:async()=>{geracoes++;return true;},
-  enviar:async()=>{envios++;return true;},
-  pesquisar:async()=>{buscas++;},
-  log:()=>{}
- });
- assert.equal(geracoes,1);assert.equal(envios,0);assert.equal(buscas,0);assert.equal(resumo.pendentes,1);
-});
-
-test('as outras categorias continuam pesquisando no acervo',async()=>{
- let geracoes=0,buscas=0;
- await processarLote([{titulo:'Teste',data:'01/01/2026'}],{
-  abrir:async()=>({}),ler:async()=>({temChapeu:true,temImagem:false,categoria:'Política'}),
-  gerarImagem:async()=>{geracoes++;},pesquisar:async()=>{buscas++;},log:()=>{}
- });
- assert.equal(geracoes,0);assert.equal(buscas,1);
-});
 test('Gerar IA fecha o acervo, usa Nano Banana fora de RJ e não envia nem duplica geração',async()=>{
  const context=await browser.newContext({viewport:{width:1280,height:900}});
  const page=await context.newPage();

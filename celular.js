@@ -59,13 +59,13 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
   // No PC na nuvem a porta não pode ficar aberta para a internet.
   soTailscale = process.env.AUTOXS_CELULAR_SO_TAILSCALE === '1', redes = enderecosDaRede,
   esperaRede = 10000, abas = () => [], lerSituacao, enviarPagina, origens, seletorFotos = null,
-  escolher = escolherComClaude, claudeInstalado = () => Boolean(localizarClaude()) }) {
+  escolher = escolherComClaude, claudeInstalado = () => Boolean(localizarClaude()), registrarClaude }) {
   let repeticao = null;
   let servidores = [];
   let portaAtiva = porta;
   let dados = null;
   const acesso = criarAcesso();
-  const pendentes = criarPendentes({ abas, lerSituacao, enviarPagina, origens, escolher });
+  const pendentes = criarPendentes({ abas, lerSituacao, enviarPagina, origens, escolher, registrarClaude });
   // Enquanto o lote roda, as abas são dele.
   const livre = () => { if (tarefas.atualizar?.ocupada) throw new Error('Aguarde o Atualizar terminar.'); };
   // Atualizar e Preencher seguem em trilhas separadas, como no painel.

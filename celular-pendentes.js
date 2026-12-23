@@ -32,7 +32,7 @@ const noPrazo = (tarefa, ms, padrao) => {
   return Promise.race([tarefa, new Promise(pronto => { relogio = setTimeout(pronto, ms, padrao); })]).finally(() => clearTimeout(relogio));
 };
 
-function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS, escolher = escolherComClaude }) {
+function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS, escolher = escolherComClaude, registrarClaude = () => {} }) {
   const ids = new WeakMap();
   const ocupadas = new WeakSet();
   // Crédito informado no texto da matéria, aplicado quando a foto for escolhida.
@@ -299,12 +299,14 @@ function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS, es
     const trabalho = { titulo:conferidas.get(id)?.titulo || await lerTituloRapido(aba) || 'Matéria', faltam:1,
       rotulo:'Claude escolhendo a foto', avisos:[], fim:0, claude:true };
     trabalhos.set(id, trabalho);
+    registrarClaude(`começou: ${trabalho.titulo}`);
     try {
       await usar(id, async () => {
         // Sem certeza de que falta foto, não troca nada.
         if (!trocar && (await lerSituacao(aba)).temImagem !== false) return;
         const { foto, ilustrativa, motivo } = await escolher(await lerResumo(aba),
           async (termo, quantos) => (await buscarFotos(aba, { termo, quantos })).fotos);
+        registrarClaude(foto ? `escolheu ${foto.id} (${foto.nome}), ${ilustrativa ? 'ilustrativa' : 'direta'}: ${motivo}` : `sem foto: ${motivo}`);
         if (!foto) { trabalho.avisos.push(`O Claude não achou foto que sirva: ${motivo}`); return; }
         const { aviso } = await escolherFoto(aba, { fotoId:foto.id, nome:foto.nome, ilustrativa, credito:creditos.get(await lerTitulo(aba)) });
         comFotoDoCelular.add(aba);
@@ -312,6 +314,7 @@ function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS, es
         if (aviso) trabalho.avisos.push(aviso);
       });
     } catch (erro) {
+      registrarClaude('erro: ' + erro.message);
       if (!erro.parar) trabalho.avisos.push(mensagemSimples(erro));
       else { avisoClaude = erro.message; esperaClaude = []; }
     } finally {

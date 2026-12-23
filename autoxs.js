@@ -19,10 +19,11 @@ const { instalarSugestoesChapeuCMS } = require('./sugestoes-chapeu-cms');
 const { validarRequisitosDaMateria, instalarProtecaoEnvioCMS } = require('./requisitos-materia');
 const { conferirArteDaSputnik } = require('./arte-sputnik');
 const { prepararImagensAgenciaBrasil, analisarImagensAgenciaBrasil, extrairHtmlRequisicao } = require('./agencia-brasil-imagens');
-const { lerCategoriaAtual, podeGerarImagemRJ, gerarImagemRJ, gerarImagemPorSolicitacao, imagemEmGeracao } = require('./imagem-rj');
+const { lerCategoriaAtual, gerarImagemPorSolicitacao, imagemEmGeracao } = require('./imagem-rj');
 const { carregarIntegracaoLocal } = require('./integracao-local');
 const { criarControleCelular } = require('./celular');
 const { protegerContraQuedas, registrarErro } = require('./registro-erros');
+const { criarRegistroClaude } = require('./registro-claude');
 const { esperarListagemEstavel } = require('./espera-listagem');
 const integracaoLocal = carregarIntegracaoLocal();
 const filaHermes = integracaoLocal?.filaHermes;
@@ -828,7 +829,6 @@ async function enviarMateria(aba, mostrarAviso = true, informarPendencia = () =>
 
 async function processarLote(materias, operacoes) {
   const abertas = [];
-  const geracoesPendentes = [];
   const resumo = { abertas: 0, enviadas: 0, pendentes: 0, erros: 0 };
   let processadas = 0;
   const tituloCurto = materia => {
@@ -846,64 +846,6 @@ async function processarLote(materias, operacoes) {
     try { await operacoes.acompanhar(aba, materia); }
     catch { await operacoes.log('  Fechamento automático indisponível nesta aba. Você pode enviá-la e fechá-la manualmente.'); }
   }
-  async function retomarGeracoesProntas() {
-    for (const tarefa of geracoesPendentes) {
-      if (!tarefa.concluida || tarefa.retomada) continue;
-      if (interrompido()) return;
-      tarefa.retomada = true;
-      const { materia, aba } = tarefa;
-      let etapa = 'concluir a foto e a legenda';
-      await operacoes.log(`\nMatéria ${tarefa.indice + 1}/${abertas.length} — retomando ${tituloCurto(materia)}`);
-      try {
-        if (tarefa.erro) throw tarefa.erro;
-        if (tarefa.gerada !== true) {
-          await operacoes.log('  Geração não confirmada. Aba mantida para conferência manual.');
-          continue;
-        }
-        // Uma aba fechada ou navegada manualmente não deve levar ao envio de outra matéria.
-        if (aba.isClosed?.() || (tarefa.url && aba.url() !== tarefa.url)) {
-          throw new Error('A aba da matéria não está mais disponível.');
-        }
-        if (operacoes.preparar) await operacoes.preparar(aba);
-        etapa = 'conferir novamente chapéu e foto';
-        const estado = await operacoes.ler(aba);
-        if (estado.conferenciaCategoria?.revisar) {
-          await operacoes.log('  ' + estado.conferenciaCategoria.mensagem);
-          continue;
-        }
-        if (estado.conferenciaFoto?.revisar) {
-          await operacoes.log('  ' + estado.conferenciaFoto.mensagem);
-          continue;
-        }
-        if (estado.temChapeu !== true || estado.temImagem !== true) {
-          await operacoes.log(estado.temChapeu !== true ? '  Falta chapéu. Aba mantida para preenchimento manual.' : '  Foto não confirmada. Confira a aba manualmente.');
-          continue;
-        }
-        if (interrompido()) return;
-        etapa = 'enviar a matéria após a geração';
-        if (!await operacoes.enviar(aba)) {
-          await operacoes.log('  ' + (operacoes.motivoPendencia?.(aba) || 'Envio não confirmado. Confira a matéria na aba aberta.'));
-          continue;
-        }
-        resumo.enviadas++;
-        resumo.pendentes--;
-        // Um erro ao fechar a aba não transforma um envio confirmado em pendência.
-        try { await aba.close(); }
-        catch {
-          resumo.erros++;
-          await operacoes.log('  Matéria enviada. Não foi possível fechar a aba.');
-          continue;
-        }
-        await operacoes.log('  Foto e legenda conferidas. Matéria enviada. Aba fechada.');
-      } catch {
-        if (interrompido()) return;
-        resumo.erros++;
-        await operacoes.log(`  Não foi possível ${etapa}. Aba mantida para conferência manual.`);
-      } finally {
-        await acompanharPendente(aba, materia);
-      }
-    }
-  }
   // Duas etapas: todas as abas são abertas antes de qualquer verificação/envio.
   for (const materia of materias) {
     if (interrompido()) break;
@@ -920,9 +862,6 @@ async function processarLote(materias, operacoes) {
   }
   await operacoes.log(`🌐 Abas abertas: ${resumo.abertas}/${materias.length}`);
   for (const [indice, { materia, aba }] of abertas.entries()) {
-    if (interrompido()) break;
-    // Retoma apenas entre matérias, sem disputar o foco com a conferência atual.
-    await retomarGeracoesProntas();
     if (interrompido()) break;
     await operacoes.log(`\nMatéria ${indice + 1}/${abertas.length} — ${tituloCurto(materia)}`);
     processadas++;
@@ -948,27 +887,11 @@ async function processarLote(materias, operacoes) {
         await operacoes.log('  ' + (operacoes.motivoPendencia?.(aba) || 'Envio não confirmado. Confira a matéria na aba aberta.'));
       } else {
         if (estado.temImagem === false) {
-          if (podeGerarImagemRJ(estado.categoria, estado.temImagem)) {
-            etapa = 'gerar a foto com Nano Banana';
-            await operacoes.log('  Categoria: RJ em Foco.');
-            const tarefa = { materia, aba, indice, url:aba.url?.(), concluida:false, retomada:false };
-            // A promessa só termina depois da imagem e do salvamento da legenda.
-            // Captura a rejeição desde o início, mesmo enquanto outras abas são lidas.
-            tarefa.promessa = Promise.resolve().then(() => operacoes.gerarImagem(aba,
-              mensagem => operacoes.log(`  IA — ${tituloCurto(materia)}: ${String(mensagem).trim()}`)))
-              .then(gerada => { tarefa.gerada = gerada; }, erro => { tarefa.erro = erro; })
-              .finally(() => { tarefa.concluida = true; });
-            geracoesPendentes.push(tarefa);
-            resumo.pendentes++;
-            await operacoes.log('  Foto e legenda em andamento. Continuando nas próximas matérias…');
-            continue;
-          } else {
-            etapa = 'abrir a pesquisa de foto';
-            const termo = await operacoes.pesquisar(aba, materia.titulo);
-            await operacoes.log(termo ? `  Pesquisando foto: ${termo}.` : '  Pesquisa de foto aberta. Digite um termo.');
-            // Fase 1 só anota: a análise do Hermes roda depois do lote inteiro.
-            operacoes.registrarPendenciaFoto?.({ url:materia.url, titulo:materia.titulo, termo, aba, materia });
-          }
+          etapa = 'abrir a pesquisa de foto';
+          const termo = await operacoes.pesquisar(aba, materia.titulo);
+          await operacoes.log(termo ? `  Pesquisando foto: ${termo}.` : '  Pesquisa de foto aberta. Digite um termo.');
+          // Só anota: a escolha da foto roda depois do lote inteiro.
+          operacoes.registrarPendenciaFoto?.({ url:materia.url, titulo:materia.titulo, termo, aba, materia });
         }
         await operacoes.log('  Aba aberta para preenchimento manual.');
       }
@@ -979,20 +902,8 @@ async function processarLote(materias, operacoes) {
       resumo.pendentes++;
       await operacoes.log(`  Não foi possível ${etapa}. Confira a aba manualmente.`);
     } finally {
-      // A geração ainda controla esta aba; acompanha o envio manual após retomá-la.
-      if (!geracoesPendentes.some(tarefa => tarefa.aba === aba && !tarefa.retomada)) {
-        await acompanharPendente(aba, materia);
-      }
+      await acompanharPendente(aba, materia);
     }
-  }
-  // A rodada só termina quando todas as gerações forem retomadas ou houver interrupção.
-  // Promise.race permite enviar as que terminarem primeiro, sem esperar a mais lenta.
-  while (geracoesPendentes.some(tarefa => !tarefa.retomada) && !interrompido()) {
-    await retomarGeracoesProntas();
-    const aguardando = geracoesPendentes.filter(tarefa => !tarefa.retomada);
-    if (!aguardando.length || interrompido()) break;
-    await operacoes.log(`Aguardando foto e legenda de ${aguardando.length} matéria(s)…`);
-    await Promise.race(aguardando.map(tarefa => tarefa.promessa));
   }
   await operacoes.log(`✅ Matérias processadas: ${processadas}/${abertas.length}`);
   return resumo;
@@ -1566,13 +1477,12 @@ async function executar() {
         semFoto.push(pendencia.aba);
         filaHermes?.registrarPendencia(pendencia);
       },
-      gerarImagem: (aba, log = progresso) => gerarImagemRJ(aba, verificarImagemDestaque, log),
       ativo: () => contextoTrabalho.pages().length > 0,
       log: async mensagem => { console.log(mensagem); await progresso(mensagem); }
     });
     console.log(`\nConferência concluída: ${resumo.enviadas} enviadas; ${resumo.pendentes} para conferir manualmente.`);
     if (avisoPagina) resumo.aviso = avisoPagina;
-    // FASE 2 — o lote acabou (inclusive as gerações pendentes). Só agora o
+    // FASE 2 — o lote acabou. Só agora o
     // Hermes assume, uma matéria por vez, sem disputar o navegador com o lote.
     if (filaHermes) resumo.hermes = await filaHermes.processar({
       abrirMateria: async pendencia => {
@@ -1612,7 +1522,7 @@ async function executar() {
     try { return await executarAtualizacao(progresso, ...opcoes); }
     finally { controleCelular.fotosClaude.retomar(); }
   });
-  const controleCelular = criarControleCelular({ atualizar:atualizarMaterias, enviar:envioAoSite,
+  const controleCelular = criarControleCelular({ registrarClaude:criarRegistroClaude(), atualizar:atualizarMaterias, enviar:envioAoSite,
     compartilhamento, reiniciar:() => process.emit('autoxs:reiniciar'),
     abas:() => [context, ...contextosDiscretos].flatMap(contexto => contexto.pages()),
     lerSituacao:lerPendencias,

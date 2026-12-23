@@ -127,53 +127,14 @@ test('falha de abertura não impede o processamento das outras matérias', async
   assert.ok(eventos.includes('fechar:Matéria 2'));
 });
 
-test('IA não bloqueia a próxima matéria e só envia após legenda e nova conferência', { timeout: 2000 }, async () => {
-  const estados = {
-    'Matéria 1': { temChapeu:true, temImagem:false, categoria:'RJ em Foco' },
-    'Matéria 2': { temChapeu:true, temImagem:true }
-  };
-  const { operacoes, eventos } = operacoesPara(estados);
-  let liberarImagem;
-  const espera = new Promise(resolve => { liberarImagem = resolve; });
-  operacoes.gerarImagem = async () => {
-    eventos.push('gerando:1');
-    await espera;
-    estados['Matéria 1'].temImagem = true;
-    eventos.push('legenda-salva:1');
-    return true;
-  };
-  const enviar = operacoes.enviar;
-  operacoes.enviar = async aba => {
-    const confirmado = await enviar(aba);
-    if (aba.titulo === 'Matéria 2') liberarImagem();
-    return confirmado;
-  };
-  const resumo = await processarLote([materia(1), materia(2)], operacoes);
-  assert.deepEqual(eventos.filter(e => e.startsWith('enviar:')), ['enviar:Matéria 2', 'enviar:Matéria 1']);
-  assert.ok(eventos.indexOf('enviar:Matéria 2') < eventos.indexOf('legenda-salva:1'));
-  assert.ok(eventos.indexOf('legenda-salva:1') < eventos.lastIndexOf('ler:Matéria 1'));
-  assert.equal(eventos.filter(e => e === 'ler:Matéria 1').length, 2);
-  assert.deepEqual(resumo, { abertas:2, enviadas:2, pendentes:0, erros:0 });
-});
-
-test('falha na legenda mantém a aba aberta mesmo quando a foto já apareceu', async () => {
-  const estados = { 'Matéria 1': { temChapeu:true, temImagem:false, categoria:'RJ em Foco' } };
-  const { operacoes, eventos } = operacoesPara(estados);
-  operacoes.gerarImagem = async () => {
-    estados['Matéria 1'].temImagem = true;
-    throw new Error('Legenda não foi salva');
-  };
+test('RJ em Foco é tratada como as outras: procura foto e fica pendente', async () => {
+  const anotadas = [];
+  const { operacoes, eventos } = operacoesPara({ 'Matéria 1': { temChapeu:true, temImagem:false, categoria:'RJ em Foco' } });
+  operacoes.gerarImagem = async () => { eventos.push('gerou'); return true; };
+  operacoes.registrarPendenciaFoto = pendencia => anotadas.push(pendencia.titulo);
   const resumo = await processarLote([materia(1)], operacoes);
-  assert.equal(eventos.some(e => /^(enviar|fechar):/.test(e)), false);
-  assert.deepEqual(resumo, { abertas:1, enviadas:0, pendentes:1, erros:1 });
-});
-
-test('foto gerada sem chapéu continua pendente', async () => {
-  const estados = { 'Matéria 1': { temChapeu:false, temImagem:false, categoria:'RJ em Foco' } };
-  const { operacoes, eventos } = operacoesPara(estados);
-  operacoes.gerarImagem = async () => { estados['Matéria 1'].temImagem = true; return true; };
-  const resumo = await processarLote([materia(1)], operacoes);
-  assert.equal(eventos.some(e => /^(enviar|fechar):/.test(e)), false);
+  assert.deepEqual(eventos, ['abrir:Matéria 1', 'ler:Matéria 1', 'pesquisar:Matéria 1']);
+  assert.deepEqual(anotadas, ['Matéria 1'], 'entra na lista do Claude');
   assert.deepEqual(resumo, { abertas:1, enviadas:0, pendentes:1, erros:0 });
 });
 

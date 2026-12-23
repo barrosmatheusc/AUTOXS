@@ -40,25 +40,6 @@ test('modo discreto abre o banco de fotos e mantém a matéria para revisão', a
   assert.equal(fechada, true);
 });
 
-test('modo discreto preserva a geração de foto para RJ em Foco', async () => {
-  const materia = { titulo:'Matéria RJ', url:'https://cms.test/news/edit/2' };
-  let pesquisas = 0, geracoes = 0, acompanhamentos = 0, envios = 0;
-  const aba = { url:()=>materia.url, close:async()=>{}, isClosed:()=>false };
-  const resumo = await processarLote([materia], {
-    discreto:true, ativo:()=>true, log:async()=>{}, abrir:async()=>aba,
-    preparar:async()=>{}, ler:async()=>({ temChapeu:true, temImagem:false, categoria:'RJ em Foco' }),
-    enviar:async()=>{ envios++; return true; },
-    pesquisar:async()=>{ pesquisas++; },
-    gerarImagem:async()=>{ geracoes++; return false; },
-    acompanhar:async()=>{ acompanhamentos++; }
-  });
-  assert.equal(resumo.pendentes, 1);
-  assert.equal(geracoes, 1);
-  assert.equal(pesquisas, 0);
-  assert.equal(envios, 0);
-  assert.equal(acompanhamentos, 1);
-});
-
 test('modo discreto preserva revisão de categoria sem abrir foto desnecessariamente', async () => {
   const materia = { titulo:'Matéria esportiva', url:'https://cms.test/news/edit/3' };
   let pesquisas = 0, envios = 0, acompanhamentos = 0;

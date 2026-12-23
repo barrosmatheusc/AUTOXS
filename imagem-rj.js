@@ -8,16 +8,8 @@ async function lerCategoriaAtual(aba) {
   return selecionadas.length === 1 ? selecionadas[0].trim() : '';
 }
 
-function podeGerarImagemRJ(categoria, temImagem) {
-  return String(categoria || '').trim().toLowerCase() === 'rj em foco' && temImagem === false;
-}
-
-async function gerarImagemRJ(aba, conferirFoto, log = async () => {}) {
-  return gerarImagemNanoBanana(aba, conferirFoto, log, false);
-}
-
 async function gerarImagemPorSolicitacao(aba, conferirFoto, log = async () => {}) {
-  return gerarImagemNanoBanana(aba, conferirFoto, log, true);
+  return gerarImagemNanoBanana(aba, conferirFoto, log);
 }
 
 function imagemEmGeracao(aba) { return emAndamento.has(aba); }
@@ -91,14 +83,13 @@ async function substituirTituloNaLegenda(aba, definirPadrao = false) {
   }
 }
 
-async function gerarImagemNanoBanana(aba, conferirFoto, log, solicitacaoManual) {
-  // O caminho manual é acionado pelo botão; a geração automática segue restrita a RJ.
+// Só pelo botão Gerar IA: nenhuma categoria gera imagem sozinha.
+async function gerarImagemNanoBanana(aba, conferirFoto, log) {
   if (geracoes.has(aba)) return geracoes.get(aba);
   if (emAndamento.has(aba)) throw new Error('Aguarde a operação da legenda terminar.');
   let disparada = false;
   emAndamento.add(aba);
   const tarefa = (async () => {
-    if (!solicitacaoManual && !podeGerarImagemRJ(await lerCategoriaAtual(aba), false)) return false;
     const acervo = aba.getByRole('dialog', { name: /Imagem de Destaque/i });
     if (await acervo.isVisible()) {
       const fechar = acervo.getByRole('button', { name: /^[^\p{L}\p{N}]*(?:fechar|close)[^\p{L}\p{N}]*$/iu })
@@ -162,4 +153,4 @@ async function gerarImagemNanoBanana(aba, conferirFoto, log, solicitacaoManual) 
   return protegida;
 }
 
-module.exports = { lerCategoriaAtual, podeGerarImagemRJ, gerarImagemRJ, gerarImagemPorSolicitacao, imagemEmGeracao, substituirTituloNaLegenda, definirLegendaCreditosPadrao };
+module.exports = { lerCategoriaAtual, gerarImagemPorSolicitacao, imagemEmGeracao, substituirTituloNaLegenda, definirLegendaCreditosPadrao };
