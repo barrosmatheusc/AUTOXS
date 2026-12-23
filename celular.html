@@ -317,7 +317,7 @@ $('#carregar-links').onclick = e => agir(e.target, async () => {
 });
 
 // Pendentes: foto, depois chapéu, depois o resumo para enviar.
-let filaVista = '', fotoNaFila = false, atual = null, dados = null, carregadas = 0, trabalhando = false;
+let filaVista = '', pedidoLista = 0, fotoNaFila = false, atual = null, dados = null, carregadas = 0, trabalhando = false;
 const estado = texto => { $('#p-estado').textContent = texto || ''; };
 function passo(nome) {
   for (const parte of document.querySelectorAll('[data-passo]')) parte.hidden = parte.dataset.passo !== nome;
@@ -352,12 +352,15 @@ function linhaPendente(item) {
 // Volta à lista depois de mandar um trabalho para a fila do computador.
 async function deixarNaFila(mensagem) { await listarPendentes(); avisar(mensagem); }
 async function listarPendentes(discreto) {
+  const pedido = ++pedidoLista;
   if (discreto !== true) {
     atual = null; $('#p-materia').hidden = true; $('#p-lista').hidden = false;
-    $('#p-lista').textContent = 'Procurando pendências…';
+    // Com a lista já na tela, troca só quando a nova chegar.
+    if (!$('#p-lista').children.length) $('#p-lista').textContent = 'Procurando pendências…';
   }
   try {
     const { materias } = await pedir('pendentes');
+    if (pedido !== pedidoLista) return; // já há uma lista mais nova a caminho
     const grupos = [
       ['Prontas para enviar', m => situacaoDe(m) === 'pronta'],
       ['Falta completar', m => situacaoDe(m) === 'falta'],
