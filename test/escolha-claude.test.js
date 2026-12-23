@@ -9,6 +9,7 @@ const { chromium } = require('playwright');
 const { localizarClaude, ambienteDaAssinatura, perguntarAoClaude, escolherComClaude } = require('../escolha-claude');
 const { criarRegistroClaude } = require('../registro-claude');
 const { criarControleCelular } = require('../celular');
+const { criarPendentes } = require('../celular-pendentes');
 
 function claudeFalso(eventos) {
   const visto = { morto:false };
@@ -75,6 +76,29 @@ test('prefere a foto direta, aceita ilustrativa e recusa número inexistente', a
   assert.equal((await escolherComClaude(materia, async () => [], { perguntar:montar({}) })).foto, null);
 });
 
+test('matéria repetida usa a foto da outra sem pesquisar de novo', async () => {
+  const usadas = [{ titulo:'Grêmio aposta na base', foto:{ id:'3' }, ilustrativa:false },
+    { titulo:'ANP aprova consulta pública sobre emissões de metano', foto:{ id:'5', nome:'Plataforma' }, ilustrativa:true }];
+  const perguntas = [];
+  const responder = repetida => async pedido => { perguntas.push(pedido);
+    return pedido.esquema.properties.repetida ? { repetida } : pedido.esquema.properties.diretas ? { diretas:['ANP'], ilustrativas:[] } : { foto:1, tipo:'direta', motivo:'ok' }; };
+  let buscas = 0; const buscar = async () => { buscas++; return [{ id:'8', nome:'Sede', imagem:'AA' }]; };
+  const materia = { titulo:'ANP abre consulta sobre regras para reduzir emissões de metano' };
+  const igual = await escolherComClaude(materia, buscar, { perguntar:responder(1), usadas });
+  assert.deepEqual([igual.foto.id, igual.ilustrativa, buscas, perguntas.length], ['5', true, 0, 1]);
+  assert.match(igual.motivo, /Mesma foto da matéria/);
+  assert.doesNotMatch(perguntas[0].conteudo[1].text, /Grêmio/, 'só pergunta das parecidas');
+  // Só parecida: segue a pesquisa normal.
+  assert.equal((await escolherComClaude(materia, buscar, { perguntar:responder(0), usadas })).foto.id, '8');
+  // Mesmo texto com título todo diferente, um para cada site.
+  const redacao = 'Moradores receberam vacinas durante mutirão realizado pela prefeitura na praça central neste sábado.';
+  const sites = [{ titulo:'Mutirão leva doses', redacao, foto:{ id:'6' }, ilustrativa:false }];
+  assert.equal((await escolherComClaude({ titulo:'Praça recebe vacinação', redacao:redacao + ' Veja horários.' }, buscar, { perguntar:responder(1), usadas:sites })).foto.id, '6');
+  perguntas.length = 0;
+  assert.equal((await escolherComClaude({ titulo:'Chuva em Maceió' }, buscar, { perguntar:responder(1), usadas, soRepetida:true })).foto, null);
+  assert.equal(perguntas.length, 0, 'sem palavra em comum não gasta o limite');
+});
+
 test('o registro guarda uma linha por escolha', async t => {
   const pasta = await fs.mkdtemp(path.join(os.tmpdir(), 'autoxs-registro-')); t.after(() => fs.rm(pasta, { recursive:true, force:true }));
   const arquivo = path.join(pasta, 'c.log');
@@ -83,8 +107,8 @@ test('o registro guarda uma linha por escolha', async t => {
   assert.match(await fs.readFile(arquivo, 'utf8'), /^\S+Z escolheu 7 \(Sala\)\n\S+Z erro: x\n$/);
 });
 
-const pagina = titulo => `<!doctype html><meta charset="utf-8">
-  <form><input id="inp_title" value="${titulo}"><input id="inp_hat" value="EDUCAÇÃO"><textarea id="inp_text">Texto da matéria.</textarea>
+const pagina = (titulo, texto = 'Texto da matéria.') => `<!doctype html><meta charset="utf-8">
+  <form><input id="inp_title" value="${titulo}"><input id="inp_hat" value="EDUCAÇÃO"><textarea id="inp_text">${texto}</textarea>
   <input name="image_id" value=""><div class="card"><img id="destaque" width="80" height="60"><button type="button" data-type="image">Editar</button></div></form>
   <button type="button" id="mais">+</button><button type="button">+</button>
   <div role="dialog" aria-label="Imagem de Destaque" hidden><div id="system_datatable_wrapper"><div class="dataTables_filter"><input></div></div>
@@ -179,4 +203,35 @@ test('a foto do Claude espera a conferência no celular antes do envio', async t
   while (vistas.length < 4) await new Promise(r => setTimeout(r, 50));
   assert.equal(vistas[3], 'Matéria 3', 'o botão pede só esta matéria');
   assert.deepEqual(erros, []);
+});
+
+test('a repetida que ficou sem foto aproveita a que aparece depois', async t => {
+  const navegador = await chromium.launch({ channel:'msedge', headless:true }); t.after(() => navegador.close());
+  const contexto = await navegador.newContext();
+  const titulos = { 1:'Emplacamentos passam de 3 milhões', 2:'Brasil supera 3 milhões de emplacamentos', 3:'Chuva em Maceió' };
+  await contexto.route('http://manual.test/**', rota => {
+    const caminho = new URL(rota.request().url()).pathname;
+    return caminho.startsWith('/news') ? rota.fulfill({ contentType:'text/html', body:pagina(titulos[caminho.split('/').pop()], titulos[caminho.split('/').pop()] + '.') }) : rota.fulfill({ body:'{}' });
+  });
+  const abas = [];
+  for (const n of [1, 2, 3]) { const aba = await contexto.newPage(); await aba.goto('http://manual.test/news/edit/' + n); abas.push(aba); }
+  const chamadas = [];
+  const pendentes = criarPendentes({ abas:() => abas, origens:['http://manual.test'], enviarPagina:async () => true,
+    lerSituacao:async p => ({ temChapeu:true, temImagem:Boolean(await p.locator('[name=image_id]').inputValue()) }),
+    escolher:async (materia, buscar, { usadas, soRepetida }) => {
+      chamadas.push([materia.titulo, usadas.length, soRepetida]);
+      if (usadas.length) return { foto:usadas[0].foto, ilustrativa:usadas[0].ilustrativa, motivo:'Mesma foto.' };
+      return { foto:null, motivo:'nada' };
+    } });
+  const parado = async quantas => { while (chamadas.length < quantas || (await pendentes.pendentes()).some(m => m.andamento || m.esperaClaude || m.conferindo)) await new Promise(r => setTimeout(r, 50)); };
+  pendentes.escolherComClaude([abas[0], abas[2]]);
+  await parado(2);
+  const lista = await pendentes.pendentes();
+  // A pessoa escolhe a foto de uma; a repetida acompanha e a outra não muda.
+  await pendentes.escolherFoto({ id:lista[1].id, fotoId:'7', nome:'Sala de aula' });
+  await parado(3);
+  assert.deepEqual(chamadas, [[titulos[1], 0, false], [titulos[3], 0, false], [titulos[1], 1, true]]);
+  assert.deepEqual(await Promise.all(abas.map(a => a.locator('[name=image_id]').inputValue())), ['7', '7', '']);
+  assert.equal(await abas[0].locator('#inpModalImagemBoxLegenda').inputValue(), titulos[1], 'cada uma com o próprio título');
+  assert.equal(await pendentes.fotoDoClaude(abas[0]), true, 'a repetida também espera conferência');
 });

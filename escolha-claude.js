@@ -80,6 +80,10 @@ Monte buscas para o banco de imagens do jornal, que procura palavras no nome e n
 Cada busca tem de uma a três palavras, em português, sem aspas.
 "diretas": até 3 buscas por quem ou o que a matéria trata (pessoa, órgão, lugar, evento), da mais específica para a mais geral.
 "ilustrativas": até 2 buscas por objetos ou cenas genéricas do tema (exemplo: "viatura", "sala de aula").`;
+const INSTRUCOES_REPETIDA = `Você é editor de um jornal brasileiro. ${DADO}
+A mesma matéria sai em dois sites, Tribuna do Sertão e Tribuna do Agreste, às vezes com outro título ou texto adaptado.
+"repetida": o número da matéria da lista que trata do MESMO fato ou anúncio desta, ou 0 se nenhuma tratar.
+Compare o texto, não só o título. Mesmo tema, pessoa ou cidade não basta, e textos iguais sobre cidades diferentes não são a mesma notícia. Na dúvida, 0.`;
 const INSTRUCOES_ESCOLHA = `Você é editor de fotografia de um jornal brasileiro. ${DADO}
 Escolha a foto que melhor combina com a matéria, olhando a imagem e o nome dela.
 "direta": mostra a pessoa, o órgão, o lugar ou o fato da matéria. Prefira sempre esta.
@@ -100,9 +104,34 @@ function descrever({ titulo, bigode, chapeu, categoria, redacao }) {
     .filter(([, valor]) => valor).map(([nome, valor]) => `${nome}: ${valor}`).join('\n');
 }
 
+const raizes = valor => new Set((String(valor || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  .match(/[a-z0-9]{5,}/g) || []).map(palavra => palavra.slice(0, 6)));
+const emComum = (a, b) => [...a].filter(raiz => b.has(raiz)).length;
+
+// A mesma matéria sai na Tribuna do Sertão e na do Agreste, às vezes com outro
+// título: compara também o texto. Isto só escolhe sobre quais perguntar ao Claude.
+function possiveisRepetidas(materia, usadas) {
+  const titulo = raizes(materia.titulo), corpo = raizes(materia.redacao);
+  return usadas.map(usada => {
+    const outro = raizes(usada.redacao);
+    const texto = emComum(corpo, outro) / Math.max(1, Math.min(corpo.size, outro.size));
+    return [usada, (texto >= .3 ? texto * 10 : 0) + emComum(titulo, raizes(usada.titulo))];
+  }).filter(([, pontos]) => pontos).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([usada]) => usada);
+}
+
 // buscar(termo, quantos) devolve [{ id, nome, imagem }], com a imagem em base64.
-async function escolherComClaude(materia, buscar, { perguntar = perguntarAoClaude } = {}) {
+async function escolherComClaude(materia, buscar, { perguntar = perguntarAoClaude, usadas = [], soRepetida = false } = {}) {
   const descricao = texto(`<materia>\n${descrever(materia)}\n</materia>`);
+  // Matéria repetida aproveita a foto que a outra já tem, sem nova pesquisa.
+  const parecidas = possiveisRepetidas(materia, usadas);
+  if (parecidas.length) {
+    const { repetida } = await perguntar({ instrucoes:INSTRUCOES_REPETIDA,
+      conteudo:[descricao, texto(`<lista>\n${parecidas.map((usada, i) => `${i + 1}. ${usada.titulo}\n${String(usada.redacao || '').slice(0, 900)}`).join('\n\n')}\n</lista>`)],
+      esquema:{ type:'object', properties:{ repetida:{ type:'integer' } }, required:['repetida'] } });
+    const usada = parecidas[repetida - 1];
+    if (usada) return { foto:usada.foto, ilustrativa:usada.ilustrativa, motivo:`Mesma foto da matéria “${usada.titulo}”.` };
+  }
+  if (soRepetida) return { foto:null, motivo:'' };
   const buscas = await perguntar({ instrucoes:INSTRUCOES_BUSCA, conteudo:[descricao],
     esquema:{ type:'object', properties:{ diretas:lista, ilustrativas:lista }, required:['diretas', 'ilustrativas'] } });
   const limpar = (termos, quantos) => (Array.isArray(termos) ? termos : []).map(t => String(t).trim().slice(0, 60)).filter(Boolean).slice(0, quantos);
@@ -121,7 +150,7 @@ async function escolherComClaude(materia, buscar, { perguntar = perguntarAoClaud
   return { foto, ilustrativa:resposta.tipo !== 'direta', motivo };
 }
 
-module.exports = { localizarClaude, ambienteDaAssinatura, perguntarAoClaude, escolherComClaude };
+module.exports = { localizarClaude, ambienteDaAssinatura, perguntarAoClaude, possiveisRepetidas, escolherComClaude };
 
 // Conferência usada pelo instalador.
 if (require.main === module) {
