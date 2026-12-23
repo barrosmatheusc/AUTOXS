@@ -126,8 +126,34 @@ test('o texto para compartilhar leva o chapéu que aparece na lista do site', as
   await pagina.locator('#usuario').fill('redacao'); await pagina.locator('#senha').fill(SENHA); await pagina.keyboard.press('Enter');
   await pagina.locator('[data-ir=links]').click();
   await pagina.locator('#carregar-links').click();
-  await pagina.getByRole('button', { name:'Preparar texto' }).click();
+  await pagina.locator('#links button').click();
   await pagina.getByRole('button', { name:'Copiar' }).click();
   await pagina.waitForFunction(() => window.copiado);
   assert.equal(await pagina.evaluate(() => window.copiado), `*POLÍTICA*\n\n*Título*\n\n${materia.url}`);
+});
+
+test('link colado vira o texto pronto, com o chapéu achado na lista do site', async t => {
+  const url = 'https://www.tribunadosertao.com.br/x/2026/12/23/1-a', titulo = 'Título comprido da matéria';
+  let candidatos = [{ url, titulo, chapeu:'POLÍTICA' }];
+  const { porta } = await ligado(t, { compartilhamento:{
+    consultarMateria:async () => ({ ok:true, dados:{ titulo, chapeu:'', subtitulo:'Bigode' } }),
+    consultarPaginas:async () => ({ candidatos, paginasVisitadas:1 }) } });
+  const navegador = await chromium.launch({ channel:'msedge', headless:true }); t.after(() => navegador.close());
+  const pagina = await navegador.newPage({ viewport:{ width:390, height:800 } });
+  await pagina.goto(`http://127.0.0.1:${porta}/`);
+  await pagina.locator('#usuario').fill('redacao'); await pagina.locator('#senha').fill(SENHA); await pagina.keyboard.press('Enter');
+  await pagina.locator('[data-ir=links]').click();
+  const preparar = async link => {
+    await pagina.locator('#link').fill(link); await pagina.locator('#link-form button').click();
+    await pagina.waitForFunction(() => !document.querySelector('#link-form button').disabled);
+  };
+  await preparar(`manda essa: ${url}?utm_source=x`);
+  assert.equal(await pagina.locator('.texto-pronto').textContent(), `*POLÍTICA*\n\n*${titulo}*\n\n*_Bigode_*\n\n${url}`);
+  candidatos = [];
+  await preparar(url.replace('https://', ''));
+  assert.match(await pagina.locator('#aviso').textContent(), /sem ele/);
+  assert.equal(await pagina.locator('.texto-pronto').count(), 1);
+  await preparar('https://outrosite.com/a');
+  assert.match(await pagina.locator('#aviso').textContent(), /Somente links/);
+  assert.equal(await pagina.locator('.texto-pronto').count(), 0);
 });

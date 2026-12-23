@@ -22,6 +22,7 @@ nav button { margin: 0; padding: 12px 2px; font-size: 13px; }
 .tarefa { font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
 .tarefa[data-ok="false"] { color: #ffbbb5; }
 .materia { border-top: 1px solid #35473e; padding: 12px 0; overflow-wrap: anywhere; }
+.texto-pronto { white-space: pre-wrap; }
 .materia button { padding: 10px; font-size: 14px; }
 h2 { font-size: 18px; margin: 14px 0 8px; }
 #p-lista button { text-align: left; background: #1b2824; color: #edf5f1; border: 1px solid #35473e; }
@@ -81,6 +82,11 @@ h2 { font-size: 18px; margin: 14px 0 8px; }
   </section>
 
   <section data-aba="links" hidden>
+    <form id="link-form">
+      <label for="link">Link da matéria</label><input id="link" inputmode="url" autocapitalize="none" autocomplete="off" placeholder="Cole aqui o link da Tribuna" required>
+      <button>Preparar texto</button>
+    </form>
+    <div id="link-pronto"></div>
     <button class="sec" id="carregar-links">Carregar últimas matérias</button>
     <div id="links"></div>
   </section>
@@ -261,6 +267,28 @@ async function copiar(texto) {
   const copiou = document.execCommand('copy'); campo.remove();
   if (!copiou) throw new Error('Não foi possível copiar.');
 }
+const abrirWhatsapp = texto => { location.href = 'https://wa.me/?text=' + encodeURIComponent(texto); };
+function botaoCopiar(texto) {
+  const botao = document.createElement('button'); botao.type = 'button'; botao.className = 'sec'; botao.textContent = 'Copiar';
+  botao.onclick = () => agir(botao, async () => { await copiar(texto); avisar('Texto copiado.'); });
+  return botao;
+}
+$('#link-form').onsubmit = e => {
+  e.preventDefault();
+  $('#link-pronto').replaceChildren();
+  agir(e.submitter, async () => {
+    avisar('Procurando a matéria no site… pode levar um minuto.');
+    const { texto, aviso } = await pedir('textoDoLink', { link:$('#link').value });
+    const item = document.createElement('div'); item.className = 'materia';
+    const previa = document.createElement('div'); previa.className = 'texto-pronto'; previa.textContent = texto;
+    const enviar = document.createElement('button'); enviar.textContent = 'Enviar no WhatsApp';
+    enviar.onclick = () => abrirWhatsapp(texto);
+    item.append(previa, enviar, botaoCopiar(texto));
+    $('#link-pronto').append(item);
+    $('#link').value = '';
+    avisar(aviso);
+  });
+};
 $('#carregar-links').onclick = e => agir(e.target, async () => {
   const { materias } = await pedir('links');
   $('#links').replaceChildren(...materias.map(m => {
@@ -273,10 +301,8 @@ $('#carregar-links').onclick = e => agir(e.target, async () => {
       if (!texto) {
         texto = (await pedir('texto', { url:m.url, titulo:m.titulo, chapeu:m.chapeu })).texto;
         botao.textContent = 'Enviar no WhatsApp';
-        const link = document.createElement('button'); link.className = 'sec'; link.textContent = 'Copiar';
-        link.onclick = () => agir(link, async () => { await copiar(texto); avisar('Texto copiado.'); });
-        item.append(link);
-      } else location.href = 'https://wa.me/?text=' + encodeURIComponent(texto);
+        item.append(botaoCopiar(texto));
+      } else abrirWhatsapp(texto);
     });
     item.append(titulo, botao); return item;
   }));

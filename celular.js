@@ -9,6 +9,8 @@ const { criarAcesso, criarCredencial } = require('./celular-acesso');
 const { criarPendentes } = require('./celular-pendentes');
 const { identificarMateria } = require('./identificar-materia');
 const { assinaturaValida } = require('./foto-local');
+const { buscarInformacoesNaListagem } = require('./links-manuais');
+const { montarTextoCompartilhamento } = require('./compartilhar-materias');
 
 const PORTA = 8765;
 const LIMITE_CORPO = 16 * 1024 * 1024;
@@ -134,6 +136,14 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
       const materia = await compartilhamento.consultarMateria({ url, titulo, chapeu });
       if (!materia.ok) throw new Error(materia.mensagem);
       return { texto:materia.texto };
+    },
+    async textoDoLink({ link }) {
+      // Aceita também o link no meio de uma mensagem colada.
+      const colado = String(link || '').trim();
+      const materia = await buscarInformacoesNaListagem(colado.match(/https?:\/\/\S+/i)?.[0] || 'https://' + colado, compartilhamento);
+      if (!materia.titulo) throw new Error(materia.aviso);
+      return { texto:montarTextoCompartilhamento(materia),
+        aviso:materia.chapeu ? '' : 'Não achei o chapéu desta matéria nas últimas páginas do site; o texto vai sem ele.' };
     },
     async reiniciar() {
       // Responde antes de fechar tudo.
