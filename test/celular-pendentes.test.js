@@ -19,7 +19,8 @@ test('o celular resolve a pendência e só envia o que mostrou no resumo', async
   const pendentes = criarPendentes({ abas:() => [aba], origens:['https://manual.test'],
     lerSituacao:async p => ({ temChapeu:Boolean(await p.locator('#inp_hat').inputValue()), temImagem:true }),
     enviarPagina:async () => { envios.push(1); return true; } });
-  const [item] = await pendentes.pendentes();
+  assert.equal((await pendentes.pendentes())[0].conferindo, true, 'a lista não espera a conferência');
+  let item; do { await new Promise(r => setTimeout(r, 50)); [item] = await pendentes.pendentes(); } while (item.conferindo);
   assert.equal(item.faltaChapeu, true);
   assert.equal(item.faltaFoto, false);
   const antes = await pendentes.materia({ id:item.id });
@@ -134,7 +135,7 @@ test('o celular escolhe as fotos em sequência e o computador faz a fila sozinho
   await celular.locator('[data-ir=pendentes]').click();
   liberar();
   // A lista se atualiza sozinha quando a fila anda.
-  for (const nome of ['Primeira', 'Segunda']) await item(nome).filter({ hasText:'Pronta para conferir' }).waitFor({ timeout:15000 });
+  for (const nome of ['Primeira', 'Segunda']) await item(nome).filter({ hasText:'Conferir e enviar' }).waitFor({ timeout:15000 });
   for (const aba of abas) assert.deepEqual([await aba.locator('[name=image_id]').inputValue(), await aba.locator('#inp_hat').inputValue()], ['7', 'ECONOMIA']);
   await item('Primeira').click();
   await celular.locator('#r-enviar').click();
@@ -157,4 +158,25 @@ test('falha na fila aparece na lista, sem texto técnico, e não trava as próxi
   assert.match((await pendentes.pendentes())[0].falha, /Ainda falta/);
   assert.equal(await aba.locator('#inp_hat').inputValue(), 'MUNDO');
   assert.doesNotMatch(mensagemSimples(new Error('locator.click: Timeout 20000ms exceeded.\nCall log:\n - waiting')), /locator|Call/);
+});
+
+test('a lista responde na hora mesmo com conferências lentas, e se corrige depois', async t => {
+  const navegador = await chromium.launch({ channel:'msedge', headless:true }); t.after(() => navegador.close());
+  const contexto = await navegador.newContext();
+  await contexto.route('http://manual.test/**', rota => rota.fulfill({ contentType:'text/html', body:paginaSemFoto('Matéria ' + rota.request().url().split('/').pop()) }));
+  const abas = await Promise.all([1, 2, 3, 4, 5, 6, 7, 8].map(async n => { const aba = await contexto.newPage(); await aba.goto('http://manual.test/news/edit/' + n); return aba; }));
+  let temImagem = false;
+  const pendentes = criarPendentes({ abas:() => abas, origens:['http://manual.test'], enviarPagina:async () => true,
+    lerSituacao:async () => { await new Promise(r => setTimeout(r, 700)); return { temChapeu:true, temImagem }; } });
+  const medir = async () => { const inicio = Date.now(); const lista = await pendentes.pendentes(); return [Date.now() - inicio, lista]; };
+  const [primeira, lista] = await medir();
+  assert.ok(primeira < 600, `demorou ${primeira} ms`); assert.equal(lista.length, 8);
+  await new Promise(r => setTimeout(r, 2200));
+  const antes = pendentes.fila();
+  temImagem = true;
+  const [segunda, conhecidas] = await medir();
+  assert.ok(segunda < 600); assert.ok(conhecidas.every(m => m.faltaFoto === true));
+  await new Promise(r => setTimeout(r, 2200));
+  assert.notEqual(pendentes.fila(), antes, 'o celular é avisado da mudança');
+  assert.ok((await medir())[1].every(m => m.faltaFoto === false));
 });

@@ -22,6 +22,12 @@ function mensagemSimples(erro) {
 
 const ROTULOS = { escolherFoto:'Colocando a foto', enviarFoto:'Enviando a foto', salvar:'Salvando', enviar:'Enviando ao site' };
 const GUARDAR_AVISO = 5 * 60 * 1000;
+const ESPERA_CONFERENCIA = 25_000;
+const CONFERENCIAS_JUNTAS = 4;
+const noPrazo = (tarefa, ms, padrao) => {
+  let relogio;
+  return Promise.race([tarefa, new Promise(pronto => { relogio = setTimeout(pronto, ms, padrao); })]).finally(() => clearTimeout(relogio));
+};
 
 function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS }) {
   const ids = new WeakMap();
@@ -34,6 +40,10 @@ function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS }) 
   const trabalhos = new Map();
   let corrente = Promise.resolve();
   const naFila = id => trabalhos.get(id)?.faltam > 0;
+  // Última conferência de cada matéria (falta foto, falta chapéu ou pronta).
+  const conferidas = new Map();
+  const conferindo = new Map();
+  let revisao = 0, rodada = null;
 
   const permitida = aba => {
     try { return !aba.isClosed() && origens.includes(new URL(aba.url()).origin) &&
@@ -49,7 +59,8 @@ function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS }) 
     if (!aba) throw new Error('Essa matéria já foi enviada ou a aba foi fechada. Atualize a lista.');
     if (ocupadas.has(aba)) throw new Error('Aguarde a ação anterior terminar.');
     ocupadas.add(aba);
-    try { return await tarefa(aba); } finally { ocupadas.delete(aba); }
+    try {
+      await conferindo.get(id); return await tarefa(aba); } finally { ocupadas.delete(aba); }
   }
 
   const usarLivre = (id, tarefa) => {
@@ -107,18 +118,50 @@ function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS }) 
     else throw new Error('O editor da redação não foi encontrado.');
   }
 
+  const lerTituloRapido = aba => noPrazo(lerTitulo(aba).catch(() => ''), 1500, '');
+  function conferir(aba) {
+    const id = idDe(aba);
+    if (naFila(id) || ocupadas.has(aba) || conferindo.has(id)) return conferindo.get(id);
+    const leitura = noPrazo((async () => {
+      const titulo = await lerTitulo(aba);
+      const estado = await situacao(aba).catch(erro => ({ faltaFoto:false, faltaChapeu:false, aviso:mensagemSimples(erro) }));
+      return titulo ? { titulo, estado } : null;
+    })().catch(() => null), ESPERA_CONFERENCIA, null).then(nova => {
+      conferindo.delete(id);
+      if (!nova || naFila(id)) return;
+      if (JSON.stringify(nova) !== JSON.stringify(conferidas.get(id))) revisao++;
+      conferidas.set(id, nova);
+    });
+    conferindo.set(id, leitura);
+    return leitura;
+  }
+  function conferirTodas() {
+    rodada ||= (async () => {
+      const fila = abas().filter(permitida);
+      // As que ainda não foram conferidas passam na frente.
+      fila.sort((a, b) => conferidas.has(idDe(a)) - conferidas.has(idDe(b)));
+      await Promise.all(Array.from({ length:CONFERENCIAS_JUNTAS }, async () => {
+        while (fila.length) await conferir(fila.shift());
+      }));
+    })().finally(() => { rodada = null; });
+    return rodada;
+  }
+
   const acoes = {
     lembrarCredito(titulo, credito) { if (titulo && credito) creditos.set(titulo.trim(), credito.trim()); },
+    // Responde na hora com o que já se sabe; a conferência de cada aba leva
+    // segundos e segue por trás, avisando o celular quando algo muda.
     async pendentes() {
       const materias = [];
-      for (const aba of abas().filter(permitida)) {
+      const abertas = abas().filter(permitida);
+      const titulos = await Promise.all(abertas.map(aba => naFila(idDe(aba)) ? '' : lerTituloRapido(aba)));
+      for (const [i, aba] of abertas.entries()) {
         const id = idDe(aba), trabalho = trabalhos.get(id);
         // Não mexe na aba em que o computador está trabalhando.
         if (naFila(id)) { materias.push({ id, titulo:trabalho.titulo, andamento:trabalho.rotulo }); continue; }
-        const titulo = await lerTitulo(aba).catch(() => '');
+        const titulo = titulos[i] || conferidas.get(id)?.titulo;
         if (!titulo) continue;
-        const estado = await situacao(aba).catch(erro => ({ faltaFoto:false, faltaChapeu:false, aviso:erro.message }));
-        materias.push({ id, titulo, ...estado, falha:trabalho?.avisos.join(' ') || '' });
+        materias.push({ id, titulo, ...(conferidas.get(id)?.estado || { conferindo:true }), falha:trabalho?.avisos.join(' ') || '' });
       }
       // Aba fechada antes de o trabalho terminar: avisa em vez de sumir.
       for (const [id, trabalho] of trabalhos) {
@@ -126,12 +169,14 @@ function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS }) 
         if (Date.now() - trabalho.fim > GUARDAR_AVISO) { trabalhos.delete(id); continue; }
         materias.push({ id:null, titulo:trabalho.titulo, falha:trabalho.avisos.join(' ') });
       }
+      void conferirTodas();
       return materias;
     },
     materia:({ id }) => usarLivre(id, async aba => {
       // Aberta de novo: o aviso da fila já foi visto.
       trabalhos.delete(id);
       const estado = await situacao(aba);
+      conferidas.set(id, { titulo:await lerTitulo(aba), estado });
       const resumo = await lerResumo(aba, { comFoto:!estado.faltaFoto && !estado.faltaChapeu });
       const destaque = aba.locator('form .card:has(button[data-type="image"]) img').first();
       const [foto] = estado.faltaFoto ? [''] : await criarMiniaturas(aba, [await urlDaImagem(destaque)], 1000);
@@ -151,6 +196,7 @@ function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS }) 
     }),
     salvar:({ id, campos = {} }) => usar(id, async aba => {
       const antes = await lerResumo(aba);
+      conferidas.delete(id);
       for (const [nome, seletor] of Object.entries(CAMPOS)) {
         if (typeof campos[nome] !== 'string') continue;
         let valor = campos[nome].replace(/\s+/g, ' ').trim();
@@ -199,7 +245,7 @@ function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS }) 
 
   return { ...acoes,
     ocupada:() => [...trabalhos.keys()].some(naFila),
-    fila:() => [...trabalhos].map(([id, t]) => [id, t.faltam, t.rotulo, t.fim].join(':')).join('|'),
+    fila:() => [...trabalhos].map(([id, t]) => [id, t.faltam, t.rotulo, t.fim].join(':')).join('|') + '#' + revisao,
     async enfileirar(acao, pedido) {
       const { id } = pedido;
       let trabalho = trabalhos.get(id);
@@ -218,6 +264,10 @@ function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS }) 
         trabalho.faltam--;
         trabalho.rotulo = 'Na fila';
         trabalho.fim = Date.now();
+        if (trabalho.faltam) return;
+        conferidas.delete(id);
+        const aba = abas().find(p => permitida(p) && idDe(p) === id);
+        if (aba) void conferir(aba);
       });
       return {};
     }

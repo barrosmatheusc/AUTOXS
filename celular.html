@@ -27,6 +27,10 @@ nav button { margin: 0; padding: 12px 2px; font-size: 13px; }
 h2 { font-size: 18px; margin: 14px 0 8px; }
 #p-lista button { text-align: left; background: #1b2824; color: #edf5f1; border: 1px solid #35473e; }
 #p-lista small { display: block; margin-top: 6px; color: #ffe0a1; font-weight: 400; }
+#p-lista .pronta { border-color: #a2edc5; }
+#p-lista .pronta small { color: #a2edc5; font-weight: 600; }
+/* Sempre à vista, mesmo com a redação comprida. */
+#r-enviar { position: sticky; bottom: calc(72px + env(safe-area-inset-bottom)); }
 #r-foto { display: block; width: 100%; border-radius: 10px; margin-bottom: 12px; }
 #r-dados-foto { margin: -4px 0 14px; padding-bottom: 12px; border-bottom: 1px solid #35473e; color: #c9ded1; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 #r-dados-foto div[data-falta] { color: #ffe0a1; }
@@ -199,6 +203,7 @@ $('#entrada').onsubmit = e => {
   });
 };
 for (const botao of document.querySelectorAll('[data-ir]')) botao.onclick = () => {
+  avisar('');
   for (const aba of document.querySelectorAll('[data-aba]')) aba.hidden = aba.dataset.aba !== botao.dataset.ir;
   for (const outro of document.querySelectorAll('[data-ir]')) outro.classList.toggle('sec', outro !== botao);
 };
@@ -325,6 +330,25 @@ async function executar(aviso, tarefa) {
   try { await tarefa(); } catch (erro) { estado(erro.message); }
   finally { trabalhando = false; }
 }
+const situacaoDe = m => m.andamento || m.conferindo ? 'andamento'
+  : m.id !== null && !m.faltaFoto && !m.faltaChapeu && !m.falha && !m.aviso ? 'pronta' : 'falta';
+function linhaPendente(item) {
+  const botao = document.createElement('button'); botao.textContent = item.titulo;
+  const falta = document.createElement('small');
+  const pronta = situacaoDe(item) === 'pronta';
+  falta.textContent = pronta ? 'Conferir e enviar ›' : item.andamento ? '⏳ ' + item.andamento + '…' : item.conferindo ? '⏳ Conferindo…'
+    : [item.falha && '⚠️ ' + item.falha, item.faltaFoto && 'Falta foto', item.faltaChapeu && 'Falta chapéu', item.aviso,
+      item.id === null && 'A aba foi fechada no computador'].filter(Boolean).join(' · ');
+  botao.classList.toggle('pronta', pronta);
+  botao.append(falta);
+  botao.disabled = Boolean(item.andamento) || item.id === null;
+  botao.onclick = () => {
+    atual = item.id; $('#p-lista').hidden = true; $('#p-materia').hidden = false;
+    $('#p-titulo').textContent = item.titulo; passo(''); avisar(''); scrollTo(0, 0);
+    executar('Abrindo…', seguir);
+  };
+  return botao;
+}
 // Volta à lista depois de mandar um trabalho para a fila do computador.
 async function deixarNaFila(mensagem) { await listarPendentes(); avisar(mensagem); }
 async function listarPendentes(discreto) {
@@ -334,18 +358,15 @@ async function listarPendentes(discreto) {
   }
   try {
     const { materias } = await pedir('pendentes');
-    $('#p-lista').replaceChildren(...materias.map(item => {
-      const botao = document.createElement('button'); botao.textContent = item.titulo;
-      const falta = document.createElement('small');
-      falta.textContent = item.andamento ? '⏳ ' + item.andamento + '…' : [item.falha && '⚠️ ' + item.falha, item.faltaFoto && 'Falta foto', item.faltaChapeu && 'Falta chapéu', item.aviso, item.id === null && 'A aba foi fechada no computador'].filter(Boolean).join(' · ') || 'Pronta para conferir e enviar';
-      botao.append(falta);
-      botao.disabled = Boolean(item.andamento) || item.id === null;
-      botao.onclick = () => {
-        atual = item.id; $('#p-lista').hidden = true; $('#p-materia').hidden = false;
-        $('#p-titulo').textContent = item.titulo; passo('');
-        executar('Abrindo…', seguir);
-      };
-      return botao;
+    const grupos = [
+      ['Prontas para enviar', m => situacaoDe(m) === 'pronta'],
+      ['Falta completar', m => situacaoDe(m) === 'falta'],
+      ['Computador trabalhando', m => situacaoDe(m) === 'andamento'] ];
+    $('#p-lista').replaceChildren(...grupos.flatMap(([nome, pertence]) => {
+      const itens = materias.filter(pertence);
+      if (!itens.length) return [];
+      const cabeca = document.createElement('h2'); cabeca.textContent = `${nome} (${itens.length})`;
+      return [cabeca, ...itens.map(linhaPendente)];
     }));
     if (!materias.length) $('#p-lista').textContent = 'Nenhuma matéria pendente.';
   } catch (erro) { if (discreto !== true) $('#p-lista').textContent = erro.message; }
@@ -389,7 +410,7 @@ function mostrarResumo() {
 // A foto fica com o computador; se faltar chapéu, já dá para escolher.
 async function depoisDaFoto() {
   fotoNaFila = true;
-  if (!dados.faltaChapeu) return deixarNaFila('📥 Foto na fila do computador. Pode seguir para outra matéria.');
+  if (!dados.faltaChapeu) return deixarNaFila('📥 Foto na fila do computador. Quando terminar, a matéria aparece em Prontas para enviar.');
   mostrarChapeu(); scrollTo(0, 0);
   estado('📥 Foto na fila do computador. Escolha o chapéu ou volte para outra matéria.');
 }
@@ -435,7 +456,7 @@ document.querySelector('[data-passo=chapeu]').onsubmit = e => {
   executar('Salvando o chapéu…', async () => {
     if (!fotoNaFila) { await pedir('salvar', { id:atual, campos:{ chapeu:$('#p-chapeu').value } }); return seguir(); }
     await pedir('chapeu', { id:atual, chapeu:$('#p-chapeu').value });
-    await deixarNaFila('📥 Chapéu na fila do computador. Depois confira e envie por aqui.');
+    await deixarNaFila('📥 Na fila do computador. Quando terminar, a matéria aparece em Prontas para enviar.');
   });
 };
 $('#r-revisar').onclick = () => {
