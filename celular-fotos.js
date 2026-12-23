@@ -15,7 +15,7 @@ async function lerTitulo(aba) {
   return await campo.count() === 1 ? (await campo.inputValue()).trim() : '';
 }
 
-async function buscarFotos(aba, { termo, inicio = 0, titulo:informado } = {}) {
+async function buscarFotos(aba, { termo, inicio = 0, titulo:informado, quantos = POR_PAGINA } = {}) {
   // Antes de preencher, o título ainda só existe no celular.
   const titulo = String(informado || '').trim() || await lerTitulo(aba);
   if (!titulo) throw new Error('Essa aba não tem uma matéria com título.');
@@ -29,20 +29,20 @@ async function buscarFotos(aba, { termo, inicio = 0, titulo:informado } = {}) {
   const lista = await listarFotosAcervo(aba, usado);
   if (!lista.ok) throw new Error(lista.mensagem);
   const primeiro = Math.max(0, Number(inicio) || 0);
-  const itens = lista.itens.slice(primeiro, primeiro + POR_PAGINA);
+  const itens = lista.itens.slice(primeiro, primeiro + quantos);
   const imagens = await criarMiniaturas(aba, itens.map(item => item.url), LARGURA_MINIATURA);
   const fotos = itens.map((item, i) => ({ id:item.id, nome:item.nome, imagem:imagens[i] }));
   return { titulo, termo:usado, fotos, total:lista.itens.length };
 }
 
-async function escolherFoto(aba, { fotoId, nome, credito } = {}) {
+async function escolherFoto(aba, { fotoId, nome, credito, ilustrativa = false } = {}) {
   const titulo = await lerTitulo(aba);
   if (!titulo) throw new Error('Essa aba não tem uma matéria com título.');
   const acervo = await abrirAcervo(aba);
   if (!acervo.ok) throw new Error(acervo.mensagem);
   const selecao = await selecionarPorId(aba, acervo.dialog, fotoId, { nome });
   if (!selecao.ok) throw new Error(selecao.mensagem);
-  return porLegenda(aba, titulo, credito);
+  return porLegenda(aba, legendaDoTitulo(titulo, ilustrativa), credito);
 }
 
 // Envia ao banco de imagens uma foto do celular e já a usa nesta matéria.
@@ -54,9 +54,12 @@ async function enviarFoto(aba, { caminho, credito } = {}) {
   return porLegenda(aba, titulo, credito);
 }
 
-async function porLegenda(aba, titulo, credito) {
-  const edicao = await editarMetadadosLocais(aba, { legenda:titulo, credito:credito || null, atualizarGlobal:false });
-  return { legenda:edicao.ok ? titulo : '', aviso:edicao.ok ? '' : 'Foto escolhida, mas confira a legenda: ' + edicao.mensagem };
+// O leitor precisa saber quando a foto não é do fato noticiado.
+const legendaDoTitulo = (titulo, ilustrativa) => ilustrativa ? `${titulo} (imagem ilustrativa)` : titulo;
+
+async function porLegenda(aba, legenda, credito) {
+  const edicao = await editarMetadadosLocais(aba, { legenda, credito:credito || null, atualizarGlobal:false });
+  return { legenda:edicao.ok ? legenda : '', aviso:edicao.ok ? '' : 'Foto escolhida, mas confira a legenda: ' + edicao.mensagem };
 }
 
-module.exports = { buscarFotos, escolherFoto, enviarFoto, lerTitulo, lerDadosFoto };
+module.exports = { buscarFotos, escolherFoto, enviarFoto, lerTitulo, lerDadosFoto, legendaDoTitulo };

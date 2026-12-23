@@ -29,6 +29,7 @@ h2 { font-size: 18px; margin: 14px 0 8px; }
 :is(#p-lista, #m-pronta) small { display: block; margin-top: 6px; color: #ffe0a1; font-weight: 400; }
 :is(#p-lista, #m-pronta) .pronta { border-color: #a2edc5; border-radius: 12px 12px 0 0; border-bottom: 0; }
 :is(#p-lista, #m-pronta) .enviar { margin: 0; padding: 13px; text-align: center; background: #a2edc5; color: #10281b; border: 1px solid #a2edc5; border-radius: 0 0 12px 12px; }
+:is(#p-lista, #m-pronta) .sozinha { border-radius: 12px; border-bottom: 1px solid #a2edc5; }
 #m-pronta .pendente { margin-bottom: 14px; }
 /* Sempre à vista, mesmo com a redação comprida. */
 #r-enviar { position: sticky; bottom: calc(72px + env(safe-area-inset-bottom)); }
@@ -37,6 +38,11 @@ h2 { font-size: 18px; margin: 14px 0 8px; }
 #r-dados-foto div[data-falta] { color: #ffe0a1; }
 #r-redacao { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.6; max-height: 320px; overflow: auto; }
 #fotos-enviar { margin-bottom: 12px; }
+#fotos-claude { margin-bottom: 8px; }
+.opcao { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 14px 0 0; color: inherit; font-size: 15px; }
+.opcao input { width: 22px; height: 22px; margin: 0; flex: none; }
+#p-claude:empty { display: none; }
+#p-claude { color: #ffe0a1; }
 #palavras-limpar { margin: 0 0 12px; padding: 10px; font-size: 14px; }
 .dica { margin: 0 0 8px; color: #8fa99b; font-size: 13px; }
 .palavras { margin-bottom: 12px; line-height: 2.5; overflow-wrap: anywhere; }
@@ -73,6 +79,8 @@ h2 { font-size: 18px; margin: 14px 0 8px; }
       <strong>Atualizar matérias</strong>
       <p class="tarefa">Matérias com chapéu e foto são enviadas; as demais ficam abertas no computador.</p>
       <div class="dupla"><button data-pagina="1">Página 1</button><button data-pagina="2">Página 2</button></div>
+      <label class="opcao"><input type="checkbox" id="claude-fotos"> O Claude escolhe as fotos que faltarem</label>
+      <p class="dica" id="claude-estado"></p>
     </div>
     <button class="sec" id="reiniciar">Reiniciar o AutoXS</button>
   </section>
@@ -116,6 +124,7 @@ h2 { font-size: 18px; margin: 14px 0 8px; }
   </section>
 
   <section data-aba="pendentes" hidden>
+    <p class="dica" id="p-claude" role="status"></p>
     <div id="p-lista"></div>
     <div id="p-materia" hidden>
       <button class="sec" id="p-voltar">← Pendentes</button>
@@ -123,6 +132,7 @@ h2 { font-size: 18px; margin: 14px 0 8px; }
       <p class="tarefa" id="p-estado" role="status"></p>
 
       <div data-passo="foto">
+        <button class="sec" type="button" id="fotos-claude" hidden>Pedir para o Claude escolher</button>
         <button class="sec" type="button" id="fotos-enviar">Enviar foto do celular</button>
         <input id="fotos-arquivo" type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
         <p class="dica">Toque nas palavras para montar a busca, na ordem que quiser.</p>
@@ -142,6 +152,7 @@ h2 { font-size: 18px; margin: 14px 0 8px; }
 
       <div data-passo="resumo" class="cartao">
         <img id="r-foto" alt="Foto da matéria">
+        <p id="r-claude" class="dica" hidden></p>
         <div id="r-dados-foto"></div>
         <strong id="r-chapeu"></strong>
         <h3 id="r-titulo"></h3>
@@ -204,7 +215,11 @@ async function agir(botao, tarefa) {
 async function acompanhar() {
   if ($('#app').hidden || document.hidden) return;
   try {
-    const { tarefas, fila } = await pedir('estado');
+    const { tarefas, fila, claude } = await pedir('estado');
+    if (!$('#claude-fotos').disabled) $('#claude-fotos').checked = claude.ligado;
+    $('#claude-estado').textContent = claude.instalado ? 'Você confere cada foto antes de enviar.' : 'Falta ligar: no computador, abra "LIGAR CLAUDE NAS FOTOS".';
+    claudePronto = claude.instalado;
+    $('#fotos-claude').hidden = fotoNova || !claudePronto;
     mostrarPreenchida(tarefas.preencher, fila);
     // A fila andou: atualiza a lista sem tirar a pessoa de onde está.
     if (fila !== filaVista) { filaVista = fila; if (atual === null && !$('[data-aba=pendentes]').hidden) listarPendentes(true); }
@@ -397,8 +412,9 @@ function linhaPendente(item) {
   const botao = document.createElement('button'); botao.textContent = item.titulo;
   const falta = document.createElement('small');
   const pronta = situacaoDe(item) === 'pronta';
-  falta.textContent = pronta ? (item.falha ? '⚠️ ' + item.falha : 'Toque para revisar ›') : item.andamento ? '⏳ ' + item.andamento + '…' : item.conferindo ? '⏳ Conferindo…'
-    : [item.falha && '⚠️ ' + item.falha, item.faltaFoto && 'Falta foto', item.faltaChapeu && 'Falta chapéu', item.aviso,
+  const porVer = pronta && item.claude && !item.claude.vista;
+  falta.textContent = pronta ? (item.falha ? '⚠️ ' + item.falha : porVer ? 'Foto escolhida pelo Claude. Toque para conferir ›' : 'Toque para revisar ›') : item.andamento ? '⏳ ' + item.andamento + '…' : item.conferindo ? '⏳ Conferindo…'
+    : [item.falha && '⚠️ ' + item.falha, item.faltaFoto && (item.esperaClaude ? 'O Claude vai escolher a foto' : 'Falta foto'), item.faltaChapeu && 'Falta chapéu', item.aviso,
       item.id === null && 'A aba foi fechada no computador'].filter(Boolean).join(' · ');
   botao.classList.toggle('pronta', pronta);
   botao.append(falta);
@@ -410,7 +426,8 @@ function linhaPendente(item) {
     executar('Abrindo…', seguir);
   };
   const linha = document.createElement('div'); linha.className = 'pendente'; linha.append(botao);
-  if (pronta) {
+  botao.classList.toggle('sozinha', Boolean(porVer));
+  if (pronta && !porVer) {
     const enviar = document.createElement('button'); enviar.className = 'enviar'; enviar.textContent = 'Enviar ao site';
     enviar.onclick = () => {
       if (!confirm('Enviar ao site?\n\n' + item.titulo)) return;
@@ -451,8 +468,9 @@ async function listarPendentes(discreto) {
     if (!$('#p-lista').children.length) $('#p-lista').textContent = 'Procurando pendências…';
   }
   try {
-    const { materias } = await pedir('pendentes');
+    const { materias, avisoClaude } = await pedir('pendentes');
     if (pedido !== pedidoLista) return; // já há uma lista mais nova a caminho
+    $('#p-claude').textContent = avisoClaude || '';
     const grupos = [
       ['Prontas para enviar', m => situacaoDe(m) === 'pronta'],
       ['Falta completar', m => situacaoDe(m) === 'falta'],
@@ -486,6 +504,10 @@ function mostrarChapeu() {
   passo('chapeu');
 }
 function mostrarResumo() {
+  const claude = dados.claude;
+  $('#r-claude').hidden = !claude;
+  $('#r-claude').textContent = claude ? `Foto escolhida pelo Claude${claude.ilustrativa ? ' (ilustrativa)' : ''}: ${claude.motivo}` : '';
+  if (claude && dados.foto) pedir('fotoVista', { id:atual }).catch(() => {});
   $('#r-foto').src = dados.foto ? 'data:image/jpeg;base64,' + dados.foto : '';
   $('#r-foto').hidden = !dados.foto;
   const linhas = dados.dadosFoto
@@ -539,13 +561,13 @@ function desenharPalavras() {
   marcarPalavras();
 }
 // A mesma busca serve à Nova matéria, antes de o computador preencher.
-let fotoNova = false;
+let fotoNova = false, claudePronto = false;
 $('#n-banco').onclick = () => {
   if (!$('#titulo').value.trim()) return avisar('Preencha o título antes de pesquisar a foto.');
   avisar(''); soltar();
   atual = null; $('#p-materia').hidden = true; $('#p-lista').hidden = false;
   dados = { titulo:$('#titulo').value.trim(), bigode:$('#bigode').value.trim() };
-  fotoNova = true; $('#n-busca').append($('[data-passo=foto]')); $('#fotos-enviar').hidden = true;
+  fotoNova = true; $('#fotos-claude').hidden = true; $('#n-busca').append($('[data-passo=foto]')); $('#fotos-enviar').hidden = true;
   for (const parte of $('[data-aba=materia]').children) {
     parte.dataset.antes = parte.hidden ? '1' : '';
     parte.hidden = parte.id !== 'n-busca';
@@ -555,7 +577,7 @@ $('#n-banco').onclick = () => {
 function fecharBuscaNova() {
   if (!fotoNova) return;
   soltar(); fotoNova = false;
-  $('[data-passo=foto]').hidden = true; $('#p-estado').after($('[data-passo=foto]')); $('#fotos-enviar').hidden = false;
+  $('[data-passo=foto]').hidden = true; $('#p-estado').after($('[data-passo=foto]')); $('#fotos-enviar').hidden = false; $('#fotos-claude').hidden = !claudePronto;
   for (const parte of $('[data-aba=materia]').children) parte.hidden = parte.dataset.antes === '1';
 }
 $('#n-voltar').onclick = () => { fecharBuscaNova(); $('#n-banco').scrollIntoView({ block:'center' }); };
@@ -594,6 +616,14 @@ async function buscar(termo, inicio = 0) {
 }
 document.querySelector('[data-ir=pendentes]').addEventListener('click', () => { if (atual === null) listarPendentes(); });
 $('#p-voltar').onclick = listarPendentes;
+$('#fotos-claude').onclick = () => {
+  soltar(); // vale mesmo com a pesquisa ainda carregando
+  executar('Mandando para o Claude…', async () => {
+    await pedir('pedirClaude', { id:atual });
+    await deixarNaFila('O Claude vai escolher a foto. Quando terminar, a matéria muda na lista.');
+  });
+};
+$('#claude-fotos').onchange = e => agir(e.target, () => pedir('claudeFotos', { ligado:e.target.checked }));
 $('#fotos-enviar').onclick = () => $('#fotos-arquivo').click();
 $('#fotos-arquivo').onchange = () => {
   const arquivo = $('#fotos-arquivo').files[0];

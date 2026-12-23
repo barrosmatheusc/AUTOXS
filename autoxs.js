@@ -1444,7 +1444,8 @@ async function executar() {
     try { return await tarefa(...args); }
     finally { conferenciaEmAndamento = false; }
   };
-  const atualizarMaterias = exclusiva(async (progresso, paginaEscolhida, modo = 'visivel') => {
+  const executarAtualizacao = async (progresso, paginaEscolhida, modo = 'visivel') => {
+    const semFoto = [];
     if (paginaEscolhida !== 1 && paginaEscolhida !== 2) throw new Error('Escolha Página 1 ou Página 2 antes de atualizar.');
     const discreto = modo === 'discreto';
     const trazerParaFrente = modo === 'visivel';
@@ -1540,7 +1541,13 @@ async function executar() {
         if (parar) acompanhamentos.set(aba, parar);
       },
       ler: async aba => {
-        try { return await lerPendencias(aba); }
+        try {
+          const estado = await lerPendencias(aba);
+          // Foto do Claude nunca sai no lote: quem opera confere e envia.
+          if (await controleCelular.fotosClaude.porConferir(aba))
+            estado.conferenciaFoto = { revisar:true, mensagem:'Foto escolhida pelo Claude. Confira e envie esta matéria.' };
+          return estado;
+        }
         catch (erro) { await registrarAtualizacao(materiasPorAba.get(aba), 'erro'); throw erro; }
       },
       enviar: async aba => {
@@ -1555,7 +1562,10 @@ async function executar() {
       },
       motivoPendencia: aba => motivosEnvio.get(aba),
       pesquisar: abrirPesquisaImagem,
-      registrarPendenciaFoto: filaHermes ? pendencia => filaHermes.registrarPendencia(pendencia) : undefined,
+      registrarPendenciaFoto: pendencia => {
+        semFoto.push(pendencia.aba);
+        filaHermes?.registrarPendencia(pendencia);
+      },
       gerarImagem: (aba, log = progresso) => gerarImagemRJ(aba, verificarImagemDestaque, log),
       ativo: () => contextoTrabalho.pages().length > 0,
       log: async mensagem => { console.log(mensagem); await progresso(mensagem); }
@@ -1591,7 +1601,16 @@ async function executar() {
       console.log(`⚠️ Etapa Hermes indisponível: ${erro.message}. O AutoXS concluiu normalmente.`);
       return { estado:'erro', motivo:erro.message };
     });
+    // Por último, o Claude escolhe as fotos que faltaram, uma matéria por vez,
+    // enquanto o painel e o celular já estão livres.
+    const paraClaude = await controleCelular.fotosClaude.escolher(semFoto.filter(aba => !aba.isClosed())).catch(() => 0);
+    if (paraClaude) await progresso(`O Claude vai escolher a foto de ${paraClaude} matéria(s). Confira em Pendentes, no celular, ou nas abas abertas.`);
     return resumo;
+  };
+  const atualizarMaterias = exclusiva(async (progresso, ...opcoes) => {
+    await controleCelular.fotosClaude.pausar();
+    try { return await executarAtualizacao(progresso, ...opcoes); }
+    finally { controleCelular.fotosClaude.retomar(); }
   });
   const controleCelular = criarControleCelular({ atualizar:atualizarMaterias, enviar:envioAoSite,
     compartilhamento, reiniciar:() => process.emit('autoxs:reiniciar'),

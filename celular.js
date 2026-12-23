@@ -10,6 +10,7 @@ const { criarPendentes, mensagemSimples } = require('./celular-pendentes');
 const { buscarFotos } = require('./celular-fotos');
 const { identificarMateria } = require('./identificar-materia');
 const { assinaturaValida } = require('./foto-local');
+const { localizarClaude, escolherComClaude } = require('./escolha-claude');
 const { buscarInformacoesNaListagem } = require('./links-manuais');
 const { montarTextoCompartilhamento } = require('./compartilhar-materias');
 
@@ -57,13 +58,14 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
   pastaFotos = path.join(os.tmpdir(), 'autoxs-celular'),
   // No PC na nuvem a porta não pode ficar aberta para a internet.
   soTailscale = process.env.AUTOXS_CELULAR_SO_TAILSCALE === '1', redes = enderecosDaRede,
-  esperaRede = 10000, abas = () => [], lerSituacao, enviarPagina, origens, seletorFotos = null }) {
+  esperaRede = 10000, abas = () => [], lerSituacao, enviarPagina, origens, seletorFotos = null,
+  escolher = escolherComClaude, claudeInstalado = () => Boolean(localizarClaude()) }) {
   let repeticao = null;
   let servidores = [];
   let portaAtiva = porta;
   let dados = null;
   const acesso = criarAcesso();
-  const pendentes = criarPendentes({ abas, lerSituacao, enviarPagina, origens });
+  const pendentes = criarPendentes({ abas, lerSituacao, enviarPagina, origens, escolher });
   // Enquanto o lote roda, as abas são dele.
   const livre = () => { if (tarefas.atualizar?.ocupada) throw new Error('Aguarde o Atualizar terminar.'); };
   // Atualizar e Preencher seguem em trilhas separadas, como no painel.
@@ -94,7 +96,7 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
     async estado() {
       const nova = tarefas.preencher;
       if (nova?.materiaId && pendentes.foiEnviada(nova.materiaId)) Object.assign(nova, { enviada:true, resultado:'Enviada ao site.' });
-      return { tarefas, fila:pendentes.fila() };
+      return { tarefas, fila:pendentes.fila(), claude:{ ligado:dados.claudeFotos !== false, instalado:claudeInstalado() } };
     },
     async atualizar({ pagina }) {
       if (pagina !== 1 && pagina !== 2) throw new Error('Escolha Página 1 ou Página 2.');
@@ -138,7 +140,10 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
       });
       return {};
     },
-    async pendentes() { livre(); return { materias:await pendentes.pendentes() }; },
+    async pendentes() { livre(); return { materias:await pendentes.pendentes(), avisoClaude:pendentes.avisoClaude() }; },
+    async claudeFotos({ ligado }) { dados.claudeFotos = ligado === true; await salvar(); return {}; },
+    async pedirClaude(pedido) { livre(); return pendentes.pedirClaude(pedido); },
+    async fotoVista(pedido) { livre(); return pendentes.fotoVista(pedido); },
     async materia(pedido) { livre(); return pendentes.materia(pedido); },
     async fotos(pedido) { livre(); return pendentes.fotos(pedido); },
     async escolherFoto(pedido) { livre(); return pendentes.enfileirar('escolherFoto', pedido); },
@@ -296,6 +301,18 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
       dados.sessoes = [];
       await salvar();
       return situacao();
+    },
+    // Usado pelo Atualizar, com ou sem o controle pelo celular ligado.
+    fotosClaude:{
+      pausar:() => pendentes.pausarClaude(),
+      retomar:() => pendentes.retomarClaude(),
+      porConferir:aba => pendentes.fotoDoClaude(aba),
+      async escolher(lista) {
+        await carregar();
+        if (!lista.length || dados.claudeFotos === false || !claudeInstalado()) return 0;
+        pendentes.escolherComClaude(lista);
+        return lista.length;
+      }
     },
     retomar:() => retomar(),
     encerrar
