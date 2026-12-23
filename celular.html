@@ -25,10 +25,11 @@ nav button { margin: 0; padding: 12px 2px; font-size: 13px; }
 .texto-pronto { white-space: pre-wrap; }
 .materia button { padding: 10px; font-size: 14px; }
 h2 { font-size: 18px; margin: 14px 0 8px; }
-#p-lista button { text-align: left; background: #1b2824; color: #edf5f1; border: 1px solid #35473e; }
-#p-lista small { display: block; margin-top: 6px; color: #ffe0a1; font-weight: 400; }
-#p-lista .pronta { border-color: #a2edc5; border-radius: 12px 12px 0 0; border-bottom: 0; }
-#p-lista .enviar { margin: 0; padding: 13px; text-align: center; background: #a2edc5; color: #10281b; border: 1px solid #a2edc5; border-radius: 0 0 12px 12px; }
+:is(#p-lista, #m-pronta) button { text-align: left; background: #1b2824; color: #edf5f1; border: 1px solid #35473e; }
+:is(#p-lista, #m-pronta) small { display: block; margin-top: 6px; color: #ffe0a1; font-weight: 400; }
+:is(#p-lista, #m-pronta) .pronta { border-color: #a2edc5; border-radius: 12px 12px 0 0; border-bottom: 0; }
+:is(#p-lista, #m-pronta) .enviar { margin: 0; padding: 13px; text-align: center; background: #a2edc5; color: #10281b; border: 1px solid #a2edc5; border-radius: 0 0 12px 12px; }
+#m-pronta .pendente { margin-bottom: 14px; }
 /* Sempre à vista, mesmo com a redação comprida. */
 #r-enviar { position: sticky; bottom: calc(72px + env(safe-area-inset-bottom)); }
 #r-foto { display: block; width: 100%; border-radius: 10px; margin-bottom: 12px; }
@@ -75,6 +76,7 @@ h2 { font-size: 18px; margin: 14px 0 8px; }
   </section>
 
   <section data-aba="materia" hidden>
+    <div id="m-pronta"></div>
     <div class="cartao">
       <label for="texto">Cole aqui o texto da matéria</label>
       <textarea id="texto" rows="7"></textarea>
@@ -192,6 +194,7 @@ async function acompanhar() {
   if ($('#app').hidden || document.hidden) return;
   try {
     const { tarefas, fila } = await pedir('estado');
+    mostrarPreenchida(tarefas.preencher, fila);
     // A fila andou: atualiza a lista sem tirar a pessoa de onde está.
     if (fila !== filaVista) { filaVista = fila; if (atual === null && !$('[data-aba=pendentes]').hidden) listarPendentes(true); }
     $('#tarefas').replaceChildren(...Object.values(tarefas).filter(Boolean).map(t => {
@@ -274,6 +277,7 @@ $('#revisao').onsubmit = e => {
     const campos = { ...identificada.campos };
     for (const chave of ['categoria','chapeu','titulo','bigode','autor','redacao']) campos[chave] = $('#' + chave).value;
     await pedir('preencher', { id:identificada.id, campos, foto:await lerFoto($('#foto').files[0]) });
+    scrollTo(0, 0); // o andamento e o botão de enviar ficam no alto
     await acompanhar();
   });
 };
@@ -358,6 +362,7 @@ function linhaPendente(item) {
   botao.append(falta);
   botao.disabled = Boolean(item.andamento) || item.id === null;
   botao.onclick = () => {
+    if ($('[data-aba=pendentes]').hidden) $('[data-ir=pendentes]').click();
     atual = item.id; $('#p-lista').hidden = true; $('#p-materia').hidden = false;
     $('#p-titulo').textContent = item.titulo; passo(''); avisar(''); scrollTo(0, 0);
     executar('Abrindo…', seguir);
@@ -375,6 +380,21 @@ function linhaPendente(item) {
     linha.append(enviar);
   }
   return linha;
+}
+// Nova matéria: terminado o preenchimento, dá para enviar ou revisar ali mesmo.
+let preenchidaVista = '', buscandoPreenchida = false;
+async function mostrarPreenchida(tarefa, fila) {
+  const id = tarefa && !tarefa.ocupada && tarefa.materiaId;
+  const vista = id ? id + '|' + fila : '';
+  if (vista === preenchidaVista || buscandoPreenchida) return;
+  if (!id) { preenchidaVista = ''; return $('#m-pronta').replaceChildren(); }
+  buscandoPreenchida = true;
+  try {
+    const { materias } = await pedir('pendentes');
+    $('#m-pronta').replaceChildren(...materias.filter(m => m.id === id).map(linhaPendente));
+    preenchidaVista = vista;
+  } catch { /* Atualizar em andamento: tenta de novo na próxima volta. */ }
+  finally { buscandoPreenchida = false; }
 }
 // Volta à lista depois de mandar um trabalho para a fila do computador.
 async function deixarNaFila(mensagem) { await listarPendentes(); avisar(mensagem); }

@@ -90,7 +90,11 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
   }
 
   const acoes = {
-    async estado() { return { tarefas, fila:pendentes.fila() }; },
+    async estado() {
+      const nova = tarefas.preencher;
+      if (nova?.materiaId && pendentes.foiEnviada(nova.materiaId)) nova.resultado = 'Enviada ao site.';
+      return { tarefas, fila:pendentes.fila() };
+    },
     async atualizar({ pagina }) {
       if (pagina !== 1 && pagina !== 2) throw new Error('Escolha Página 1 ou Página 2.');
       if (pendentes.ocupada()) throw new Error('O computador ainda está terminando as matérias da fila. Aguarde e tente de novo.');
@@ -109,12 +113,18 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
         pendentes.lembrarCredito(campos?.titulo, campos?.creditoImagem);
         // Sem foto anexada, não fica esperando a escolha no computador: ela é
         // feita na tela Pendentes do celular.
-        const resultado = await enviar({ espaco:'celular', id:id || randomUUID(), campos, semEsperaDeFoto:true,
-          ...(fotoCaminho ? { fotoCaminho, fotoEscolhida:true, fotoNome:path.basename(fotoCaminho) } : {}) }, progresso);
-        const semFoto = fotoCaminho && resultado.foto?.estado !== 'foto-e-metadados-confirmados' &&
-          resultado.foto?.estado !== 'foto-confirmada-metadados-pendentes';
-        return ['Formulário preenchido.', semFoto ? 'A foto não entrou: mande outra vez em Pendentes.' : 'Abra Pendentes para conferir e enviar.',
-          ...(resultado.avisos || [])].join(' ');
+        let aba = null, materiaId = null, completo = false;
+        const aoAbrir = aberta => { aba = aberta; materiaId = pendentes.comecarPreenchimento(aba, String(campos?.titulo || 'Matéria')); };
+        try {
+          const resultado = await enviar({ aoAbrir, espaco:'celular', id:id || randomUUID(), campos, semEsperaDeFoto:true,
+            ...(fotoCaminho ? { fotoCaminho, fotoEscolhida:true, fotoNome:path.basename(fotoCaminho) } : {}) }, progresso);
+          const semFoto = fotoCaminho && resultado.foto?.estado !== 'foto-e-metadados-confirmados' &&
+            resultado.foto?.estado !== 'foto-confirmada-metadados-pendentes';
+          completo = true;
+          tarefas.preencher.materiaId = materiaId;
+          return ['Formulário preenchido.', semFoto ? 'A foto não entrou: toque na matéria para mandar outra vez.' : 'Confira e envie.',
+            ...(resultado.avisos || [])].join(' ');
+        } finally { if (aba) pendentes.terminarPreenchimento(aba, completo); }
       });
       return {};
     },

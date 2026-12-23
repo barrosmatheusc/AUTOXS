@@ -203,3 +203,68 @@ test('enviar direto da lista só vale para a mesma matéria, completa e sem avis
   assert.deepEqual(await pendentes.enviar({ id, direto:true, titulo:'Primeira' }), { enviada:true });
   assert.equal(envios, 1);
 });
+
+test('nova matéria preenchida pode ser enviada ou revisada na mesma tela', async t => {
+  const navegador = await chromium.launch({ channel:'msedge', headless:true }); t.after(() => navegador.close());
+  const contexto = await navegador.newContext();
+  await contexto.route('http://manual.test/**', rota => rota.fulfill({ contentType:'text/html',
+    body:paginaSemFoto('Ifal abre vagas').replace('id="inp_hat" value=""', 'id="inp_hat" value="EDUCAÇÃO"').replace('name="image_id" value=""', 'name="image_id" value="7"') }));
+  const aba = await contexto.newPage();
+  const pasta = await fs.mkdtemp(path.join(os.tmpdir(), 'autoxs-nova-')); t.after(() => fs.rm(pasta, { recursive:true, force:true }));
+  let liberar, falhar = false, envios = 0;
+  const controle = criarControleCelular({ arquivo:path.join(pasta, 'c.json'), porta:0, endereco:'127.0.0.1', pastaFotos:pasta, soTailscale:false,
+    abas:() => [aba], origens:['http://manual.test'], atualizar:async () => ({}), compartilhamento:{}, reiniciar:() => {},
+    enviar:Object.assign(async ({ aoAbrir }) => {
+      aoAbrir(aba);
+      await aba.goto('http://manual.test/news/add');
+      await new Promise(pronto => { liberar = pronto; });
+      if (falhar) throw new Error('O site caiu.');
+      return { avisos:[], foto:{ estado:'foto-e-metadados-confirmados' } };
+    }, { listarCategorias:async () => ['Educação'] }),
+    // O formulário continua aberto depois de enviado.
+    enviarPagina:async () => { envios++; return true; },
+    lerSituacao:async p => ({ temChapeu:Boolean(await p.locator('#inp_hat').inputValue()), temImagem:Boolean(await p.locator('[name=image_id]').inputValue()) }) });
+  t.after(() => controle.encerrar());
+  await controle.definirAcesso({ usuario:'redacao', senha:'senha-de-teste-123' });
+  const porta = new URL((await controle.ligar()).enderecos[0].url).port;
+  const celular = await navegador.newPage({ viewport:{ width:390, height:800 } });
+  celular.on('dialog', d => d.accept());
+  await celular.goto(`http://127.0.0.1:${porta}/`);
+  await celular.locator('#usuario').fill('redacao'); await celular.locator('#senha').fill('senha-de-teste-123'); await celular.keyboard.press('Enter');
+  await celular.locator('[data-ir=materia]').click();
+  const preencher = async () => {
+    liberar = null;
+    await celular.locator('#texto').fill('EDUCAÇÃO\n\nIfal abre vagas\n\nTexto da matéria com as informações.');
+    await celular.locator('#identificar').click();
+    await celular.locator('#titulo').fill('Ifal abre vagas');
+    await celular.locator('#preencher').click();
+    while (!liberar) await new Promise(r => setTimeout(r, 50));
+  };
+  const pronta = celular.locator('#m-pronta'), botao = pronta.getByRole('button', { name:'Enviar ao site' });
+  await preencher();
+  // Ainda preenchendo: nem aqui nem em Pendentes dá para enviar.
+  await celular.locator('[data-ir=pendentes]').click();
+  await celular.locator('#p-lista').getByText('Preenchendo').waitFor();
+  assert.equal(await celular.getByRole('button', { name:'Enviar ao site' }).filter({ visible:true }).count(), 0);
+  await celular.locator('[data-ir=materia]').click();
+  liberar();
+  await botao.waitFor({ timeout:15000 });
+  // Tocar na matéria abre a revisão.
+  await pronta.locator('.pronta').click();
+  await celular.locator('#r-enviar').waitFor();
+  await celular.locator('[data-ir=materia]').click();
+  await botao.click();
+  await celular.getByText('Enviada ao site.').waitFor({ timeout:15000 });
+  await botao.waitFor({ state:'detached', timeout:15000 });
+  assert.equal(envios, 1);
+  await celular.locator('[data-ir=pendentes]').click();
+  await celular.getByText('Nenhuma matéria pendente.').waitFor();
+  // Preenchimento que falhou no meio não vira matéria pronta.
+  await celular.locator('[data-ir=materia]').click();
+  falhar = true; await preencher(); liberar();
+  await celular.getByText('O site caiu.').waitFor();
+  await celular.locator('[data-ir=pendentes]').click();
+  await celular.locator('#p-lista').getByText('O preenchimento não terminou').waitFor({ timeout:15000 });
+  assert.equal(await celular.getByRole('button', { name:'Enviar ao site' }).filter({ visible:true }).count(), 0);
+  assert.equal(envios, 1);
+});

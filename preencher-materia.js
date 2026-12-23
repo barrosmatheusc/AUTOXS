@@ -155,6 +155,7 @@ function criarEnvioIndividual(context, garantirLogin, prepararFotos, criarAba, a
     if (ultimoEnvio && ultimoEnvio.id === id && ultimoEnvio.concluido && ultimoEnvio.conteudo === conteudo && aba.url() === URL_ADICIONAR) {
       const titulo = aba.locator('#inp_title');
       if (await titulo.count() === 1 && await titulo.evaluate(e => e.value) === campos.titulo) {
+        entrada.aoAbrir?.(aba);
         await selecionarPortais(aba, campos.portais);
         await aba.bringToFront();
         return { ...ultimoEnvio.resultado, reutilizada:true };
@@ -177,6 +178,8 @@ function criarEnvioIndividual(context, garantirLogin, prepararFotos, criarAba, a
     }
     const registro = {id,concluido:false,conteudo};
     ultimoEnvio = registro;
+    // Quem pediu fica sabendo em qual aba a matéria está sendo preenchida.
+    entrada.aoAbrir?.(aba);
     await log(reutilizada ? 'Abrindo um novo formulário na mesma aba…' : 'Abrindo Adicionar no site…');
     // Reabre Adicionar para limpar também foto, categoria e demais dados da matéria anterior.
     await abrirFormulario(aba);

@@ -35,6 +35,11 @@ function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS }) 
   // Crédito informado no texto da matéria, aplicado quando a foto for escolhida.
   const creditos = new Map();
   const comFotoDoCelular = new WeakSet();
+  // Nova matéria: enquanto o computador preenche, a aba não pode ser enviada.
+  const preenchendo = new Map();
+  const incompletas = new WeakSet();
+  // Título já enviado em cada aba: o formulário pode continuar aberto depois.
+  const enviadas = new Map();
   let contador = 0;
   // Fila: o celular pede e segue; o computador faz um trabalho por vez.
   const trabalhos = new Map();
@@ -57,6 +62,7 @@ function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS }) 
   async function usar(id, tarefa) {
     const aba = abas().find(p => permitida(p) && idDe(p) === id);
     if (!aba) throw new Error('Essa matéria já foi enviada ou a aba foi fechada. Atualize a lista.');
+    if (preenchendo.has(id)) throw new Error('O computador ainda está preenchendo esta matéria. Aguarde terminar.');
     if (ocupadas.has(aba)) throw new Error('Aguarde a ação anterior terminar.');
     ocupadas.add(aba);
     try {
@@ -98,7 +104,8 @@ function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS }) 
     const lida = await lerSituacao(aba);
     const arte = lida.conferenciaFoto?.revisar === true;
     return { faltaFoto:lida.temImagem !== true || arte, faltaChapeu:!lida.temChapeu,
-      aviso:[lida.conferenciaCategoria?.revisar ? lida.conferenciaCategoria.mensagem : '',
+      aviso:[incompletas.has(aba) ? 'O preenchimento não terminou. Confira a matéria no computador.' : '',
+        lida.conferenciaCategoria?.revisar ? lida.conferenciaCategoria.mensagem : '',
         arte ? 'A foto atual é a arte padrão. Escolha a foto da matéria.' : ''].filter(Boolean).join(' ') };
   }
   async function preencher(aba, seletor, valor) {
@@ -121,14 +128,14 @@ function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS }) 
   const lerTituloRapido = aba => noPrazo(lerTitulo(aba).catch(() => ''), 1500, '');
   function conferir(aba) {
     const id = idDe(aba);
-    if (naFila(id) || ocupadas.has(aba) || conferindo.has(id)) return conferindo.get(id);
+    if (naFila(id) || preenchendo.has(id) || ocupadas.has(aba) || conferindo.has(id)) return conferindo.get(id);
     const leitura = noPrazo((async () => {
       const titulo = await lerTitulo(aba);
       const estado = await situacao(aba).catch(erro => ({ faltaFoto:false, faltaChapeu:false, aviso:mensagemSimples(erro) }));
       return titulo ? { titulo, estado } : null;
     })().catch(() => null), ESPERA_CONFERENCIA, null).then(nova => {
       conferindo.delete(id);
-      if (!nova || naFila(id)) return;
+      if (!nova || naFila(id) || preenchendo.has(id)) return;
       if (JSON.stringify(nova) !== JSON.stringify(conferidas.get(id))) revisao++;
       conferidas.set(id, nova);
     });
@@ -159,8 +166,9 @@ function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS }) 
         const id = idDe(aba), trabalho = trabalhos.get(id);
         // Não mexe na aba em que o computador está trabalhando.
         if (naFila(id)) { materias.push({ id, titulo:trabalho.titulo, andamento:trabalho.rotulo }); continue; }
+        if (preenchendo.has(id)) { materias.push({ id, titulo:preenchendo.get(id), andamento:'Preenchendo' }); continue; }
         const titulo = titulos[i] || conferidas.get(id)?.titulo;
-        if (!titulo) continue;
+        if (!titulo || enviadas.get(id) === titulo) continue;
         materias.push({ id, titulo, ...(conferidas.get(id)?.estado || { conferindo:true }), falha:trabalho?.avisos.join(' ') || '' });
       }
       // Aba fechada antes de o trabalho terminar: avisa em vez de sumir.
@@ -228,10 +236,12 @@ function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS }) 
     }),
     // direto: enviada da lista, sem abrir o resumo; confere só se é a mesma matéria.
     enviar:({ id, versao, direto, titulo }) => usar(id, async aba => {
+      const enviado = await lerTitulo(aba);
+      if (enviadas.get(id) === enviado) throw new Error('Esta matéria já foi enviada ao site.');
       const estado = await situacao(aba);
       if (estado.faltaFoto || estado.faltaChapeu) throw new Error('Ainda falta foto ou chapéu nesta matéria.');
       if (direto === true) {
-        if (await lerTitulo(aba) !== titulo) throw new Error('O título mudou no computador. Toque na matéria para conferir antes de enviar.');
+        if (enviado !== titulo) throw new Error('O título mudou no computador. Toque na matéria para conferir antes de enviar.');
         if (estado.aviso) throw new Error(estado.aviso);
       } else if ((await lerResumo(aba, { comFoto:true })).versao !== versao)
         throw new Error('A matéria mudou no computador. Confira o resumo novamente antes de enviar.');
@@ -243,11 +253,23 @@ function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS }) 
       });
       if (!confirmada && !aba.isClosed())
         throw new Error(motivo || 'O site não confirmou o envio. Confira a lista de matérias antes de tentar de novo.');
+      enviadas.set(id, enviado);
       return { enviada:true };
     })
   };
 
   return { ...acoes,
+    comecarPreenchimento(aba, titulo) {
+      const id = idDe(aba);
+      preenchendo.set(id, titulo); incompletas.delete(aba); enviadas.delete(id); trabalhos.delete(id); conferidas.delete(id);
+      revisao++;
+      return id;
+    },
+    terminarPreenchimento(aba, completo) {
+      if (!completo) incompletas.add(aba);
+      preenchendo.delete(idDe(aba)); revisao++;
+    },
+    foiEnviada:id => enviadas.has(id),
     ocupada:() => [...trabalhos.keys()].some(naFila),
     fila:() => [...trabalhos].map(([id, t]) => [id, t.faltam, t.rotulo, t.fim].join(':')).join('|') + '#' + revisao,
     async enfileirar(acao, pedido) {
