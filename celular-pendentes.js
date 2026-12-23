@@ -1,7 +1,7 @@
 // Matérias pendentes no celular: só o que falta (foto, depois chapéu), o resumo
 // e o envio. Trabalha nas abas do site que já estão abertas no computador.
 const { createHash } = require('node:crypto');
-const { buscarFotos, escolherFoto, lerTitulo, lerDadosFoto } = require('./celular-fotos');
+const { buscarFotos, escolherFoto, enviarFoto, lerTitulo, lerDadosFoto } = require('./celular-fotos');
 const { lerImageId, editarMetadadosLocais } = require('./foto-cms-adicao');
 const { criarMiniaturas, urlDaImagem } = require('./celular-imagem');
 const { sugerirChapeus } = require('./sugestoes-chapeu');
@@ -110,6 +110,11 @@ function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS }) 
     fotos:({ id, termo, inicio }) => usar(id, aba => buscarFotos(aba, { termo, inicio })),
     escolherFoto:({ id, fotoId, nome }) => usar(id, async aba => {
       const resultado = await escolherFoto(aba, { fotoId, nome, credito:creditos.get(await lerTitulo(aba)) });
+      comFotoDoCelular.add(aba);
+      return resultado;
+    }),
+    enviarFoto:({ id, caminho }) => usar(id, async aba => {
+      const resultado = await enviarFoto(aba, { caminho, credito:creditos.get(await lerTitulo(aba)) });
       comFotoDoCelular.add(aba);
       return resultado;
     }),

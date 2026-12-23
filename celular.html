@@ -92,6 +92,8 @@ h2 { font-size: 18px; margin: 14px 0 8px; }
       <p class="tarefa" id="p-estado" role="status"></p>
 
       <div data-passo="foto">
+        <button class="sec" type="button" id="fotos-enviar">Enviar foto do celular</button>
+        <input id="fotos-arquivo" type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
         <form id="fotos-form"><input id="fotos-termo" type="search" placeholder="Pesquisar no banco de imagens"><button>Pesquisar</button></form>
         <div id="fotos-grade"></div>
         <button class="sec" id="fotos-mais" hidden>Mais fotos</button>
@@ -373,6 +375,17 @@ async function buscar(termo, inicio = 0) {
 }
 document.querySelector('[data-ir=pendentes]').addEventListener('click', () => { if (atual === null) listarPendentes(); });
 $('#p-voltar').onclick = listarPendentes;
+$('#fotos-enviar').onclick = () => $('#fotos-arquivo').click();
+$('#fotos-arquivo').onchange = () => {
+  const arquivo = $('#fotos-arquivo').files[0];
+  if (!arquivo) return;
+  executar('Enviando a foto para o banco do site…', async () => {
+    try {
+      const envio = await pedir('enviarFoto', { id:atual, foto:await lerFoto(arquivo) });
+      await seguir(envio.aviso || '✅ Foto enviada ao banco e colocada na matéria.');
+    } finally { $('#fotos-arquivo').value = ''; }
+  });
+};
 $('#fotos-form').onsubmit = e => { e.preventDefault(); executar('', () => buscar($('#fotos-termo').value)); };
 $('#fotos-mais').onclick = () => executar('', () => buscar($('#fotos-termo').value, carregadas));
 document.querySelector('[data-passo=chapeu]').onsubmit = e => {

@@ -57,7 +57,7 @@ test('upload simulado usa setInputFiles, ID da resposta e confirma image_id sem 
   const campo={count:async()=>1,setInputFiles:async valor=>{arquivoRecebido=valor;}};
   const imageId={count:async()=>1,first(){return this;},inputValue:async()=>id};
   const aba={getByRole:()=>dialog,locator:seletor=>seletor==='#datatableMultipleUploadImages'?campo:imageId,
-    waitForResponse:async()=>({status:()=>200,json:async()=>({image_id:42}),request:()=>({method:()=> 'POST'}),url:()=> 'https://redacao.tribunaweb.com.br/images/save'})};
+    waitForRequest:async()=>({}),waitForResponse:async()=>({status:()=>200,json:async()=>({image_id:42}),request:()=>({method:()=> 'POST'}),url:()=> 'https://redacao.tribunaweb.com.br/images/save'})};
   const resultado=await enviarESelecionar(aba,arquivo);
   assert.equal(arquivoRecebido,arquivo); assert.equal(resultado.ok,true); assert.equal(resultado.imageId,'42'); assert.equal(resultado.publicada,false);
 });
@@ -177,7 +177,7 @@ test('cancelamento da seleção não aplica metadados nem publica',async t=>{
 
 // Como no site real: a galeria é consultada no servidor (devagar), o upload
 // responde só com a legenda e, se a foto já existe, com a legenda da existente.
-async function siteComGaleriaLenta(navegador,{demora=2500,existente=null}={}) {
+async function siteComGaleriaLenta(navegador,{demora=2500,existente=null,atraso=0}={}) {
   const pagina=await navegador.newPage();
   const banco=[{id:1,nome:'Antiga A'},{id:2,nome:'Antiga B'}];
   if (existente) banco.push(existente);
@@ -195,8 +195,8 @@ async function siteComGaleriaLenta(navegador,{demora=2500,existente=null}={}) {
       async function buscar(){if(filtro.value===ultimo)return;ultimo=filtro.value;const itens=await(await fetch('/images/datatable?q='+encodeURIComponent(ultimo))).json();
         galeria.replaceChildren(...itens.map(i=>{const c=document.createElement('article');c.className='dt-card-item';c.dataset.id=i.id;c.innerHTML='<span class="card-title-item"></span><img width="80" height="60">';c.firstChild.textContent=i.nome;
           c.lastChild.onclick=()=>{document.querySelector('[name=image_id]').value=i.id;caixa.hidden=true;};return c;}));}
-      filtro.onkeyup=buscar;document.querySelector('.mais').onclick=()=>{caixa.hidden=false;buscar();};
-      document.querySelector('#datatableMultipleUploadImages').onchange=async e=>{const f=new FormData();f.append('caption',e.target.files[0].name);
+      filtro.onkeyup=buscar;document.querySelector('.mais').onclick=async()=>{caixa.hidden=false;await buscar();setTimeout(()=>{document.querySelector('#datatableMultipleUploadImages').onchange=receber;},${atraso});};
+      const receber=async e=>{const f=new FormData();f.append('caption',e.target.files[0].name);
         const r=await(await fetch('https://redacao.tribunaweb.com.br/images/save',{method:'POST',body:f})).json();filtro.value=r.caption;buscar();};</script>`});
   });
   await pagina.route('https://redacao.tribunaweb.com.br/images/save',rota=>{
@@ -216,4 +216,14 @@ test('foto enviada é encontrada mesmo com a busca do site lenta, e a repetida u
   assert.equal(nova.ok,true,nova.mensagem); assert.equal(nova.imageId,'99');
   const repetida=await enviarESelecionar(await siteComGaleriaLenta(navegador,{existente:{id:50,nome:'Formatura em Santana'}}),arquivo);
   assert.equal(repetida.ok,true,repetida.mensagem); assert.equal(repetida.imageId,'50');
+});
+
+test('foto entregue antes de o site escutar o campo é entregue de novo, sem duplicar',async t=>{
+  const pasta=await fs.mkdtemp(path.join(os.tmpdir(),'autoxs-cedo-')); t.after(()=>fs.rm(pasta,{recursive:true,force:true}));
+  const arquivo=path.join(pasta,'IMG_5097.jpeg'); await fs.writeFile(arquivo,Buffer.from([0xff,0xd8,0xff,0xe0,1,2,3,4]));
+  const navegador=await chromium.launch({channel:'msedge',headless:true}); t.after(()=>navegador.close());
+  const pagina=await siteComGaleriaLenta(navegador,{demora:300,atraso:3000}); let envios=0;
+  pagina.on('request',r=>{if(r.url().endsWith('/images/save'))envios++;});
+  const resultado=await enviarESelecionar(pagina,arquivo);
+  assert.equal(resultado.ok,true,resultado.mensagem); assert.equal(resultado.imageId,'99'); assert.equal(envios,1);
 });

@@ -109,7 +109,7 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
           ...(fotoCaminho ? { fotoCaminho, fotoEscolhida:true, fotoNome:path.basename(fotoCaminho) } : {}) }, progresso);
         const semFoto = fotoCaminho && resultado.foto?.estado !== 'foto-e-metadados-confirmados' &&
           resultado.foto?.estado !== 'foto-confirmada-metadados-pendentes';
-        return ['Formulário preenchido.', semFoto ? 'A foto não entrou: escolha outra vez em Pendentes.' : 'Abra Pendentes para conferir e enviar.',
+        return ['Formulário preenchido.', semFoto ? 'A foto não entrou: mande outra vez em Pendentes.' : 'Abra Pendentes para conferir e enviar.',
           ...(resultado.avisos || [])].join(' ');
       });
       return {};
@@ -118,6 +118,11 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
     async materia(pedido) { livre(); return pendentes.materia(pedido); },
     async fotos(pedido) { livre(); return pendentes.fotos(pedido); },
     async escolherFoto(pedido) { livre(); return pendentes.escolherFoto(pedido); },
+    async enviarFoto({ id, foto }) {
+      livre();
+      if (!foto) throw new Error('Escolha uma foto do celular.');
+      return pendentes.enviarFoto({ id, caminho:await guardarFoto(foto, pastaFotos) });
+    },
     async salvar(pedido) { livre(); return pendentes.salvar(pedido); },
     async enviar(pedido) { livre(); return pendentes.enviar(pedido); },
     async links() {

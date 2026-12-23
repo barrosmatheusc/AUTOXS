@@ -1,8 +1,11 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
 const http = require('node:http');
 const { chromium } = require('playwright');
-const { buscarFotos, escolherFoto } = require('../celular-fotos');
+const { buscarFotos, escolherFoto, enviarFoto } = require('../celular-fotos');
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 
@@ -74,4 +77,30 @@ test('cada miniatura vem do arquivo da foto, mesmo fora da área visível ou cob
     assert.deepEqual([largura, altura], [400, 267]);
     for (const canal of cor) assert.ok(Math.abs(canal - i * 20) <= 3, `foto ${i} veio com a cor ${cor}`);
   });
+});
+
+test('foto enviada pelo celular vai para o banco e entra na matéria com legenda e crédito', async t => {
+  const pasta = await fs.mkdtemp(path.join(os.tmpdir(), 'autoxs-envio-')); t.after(() => fs.rm(pasta, { recursive:true, force:true }));
+  const caminho = path.join(pasta, 'IMG_1-1797.png'); await fs.writeFile(caminho, PNG);
+  const navegador = await chromium.launch({ channel:'msedge', headless:true }); t.after(() => navegador.close());
+  const pagina = await navegador.newPage();
+  const site = 'https://redacao.tribunaweb.com.br';
+  await pagina.route(site + '/**', rota => rota.request().url().endsWith('/images/save')
+    ? rota.fulfill({ json:{ status:true, caption:'IMG_1-1797.png' } })
+    : rota.fulfill({ contentType:'text/html', body:`<!doctype html><meta charset="utf-8">
+    <input id="inp_title" value="Título da matéria"><button type="button">+</button><button type="button">+</button><input type="file" id="datatableMultipleUploadImages">
+    <form><input name="image_id" value=""><div class="card"><button type="button" data-type="image">Editar</button></div></form>
+    <div role="dialog" aria-label="Imagem de Destaque" hidden><div id="system_datatable_wrapper"><div class="dataTables_filter"><input></div></div><div id="g"></div></div>
+    <div id="inpModalImagemBox" hidden><input id="inpModalImagemBoxLegenda" value="IMG"><input id="inpModalImagemBoxCreditos"><input id="inpModalImagemBoxUpdateGlobal" type="checkbox"><button class="btn-success">Salvar</button></div>
+    <script>const banco=document.querySelector('[role=dialog]'),g=document.querySelector('#g');
+    const por=(id,nome)=>{const a=document.createElement('article');a.className='dt-card-item';a.dataset.id=id;a.innerHTML='<span class="card-title-item">'+nome+'</span><img width="80" height="60">';
+      a.lastChild.onclick=()=>{document.querySelector('[name=image_id]').value=id;banco.hidden=true;};g.prepend(a);};
+    por(1,'Antiga');document.querySelector('button').onclick=()=>banco.hidden=false;
+    document.querySelector('#datatableMultipleUploadImages').onchange=async e=>{const nome=e.target.files[0].name;await fetch('/images/save',{method:'POST'});por(9,nome);};
+    const m=document.querySelector('#inpModalImagemBox');document.querySelector('[data-type=image]').onclick=()=>m.hidden=false;
+    m.querySelector('button').onclick=async()=>{await fetch('/images/save',{method:'POST'});m.hidden=true;};</script>` }));
+  await pagina.goto(site + '/news/add');
+  assert.deepEqual(await enviarFoto(pagina, { caminho, credito:'Ana' }), { legenda:'Título da matéria', aviso:'' });
+  assert.equal(await pagina.locator('[name=image_id]').inputValue(), '9');
+  assert.equal(await pagina.locator('#inpModalImagemBoxCreditos').inputValue(), 'Ana');
 });

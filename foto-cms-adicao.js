@@ -7,6 +7,7 @@ const URL_ADICIONAR = `${ORIGEM}/news/add`;
 const URL_UPLOAD = 'https://redacao.tribunaweb.com.br/images/save';
 const ESPERA = 20_000;
 const ESPERA_UPLOAD = 180_000;
+const ESPERA_INICIO_UPLOAD = 8_000;
 const SEL = Object.freeze({
   campoArquivo:'#datatableMultipleUploadImages', cartao:'.dt-card-item', idDaMidia:'input[name="image_id"]',
   filtro:'#system_datatable_wrapper .dataTables_filter input', informacao:'#system_datatable_wrapper .dataTables_info',
@@ -199,18 +200,48 @@ async function encontrarEnviada(dialog,identidade,nomeArquivo,{legenda='',anteri
   return null;
 }
 
+// O banco abre antes de terminar de carregar, e só depois o site passa a
+// escutar o campo de arquivo. Foto entregue cedo demais se perde em silêncio.
+async function esperarAcervoCarregar(aba, dialog) {
+  const limite=Date.now()+ESPERA;
+  while(Date.now()<limite) {
+    if ((await lerCartoes(dialog)).length) return;
+    // Uma busca sem resultado também conta como carregada.
+    const info=dialog.locator(SEL.informacao);
+    if (typeof info.count !== 'function') return;
+    if (await info.count() && /\d/.test(await info.first().textContent().catch(()=>''))) return;
+    await aba.waitForTimeout(200);
+  }
+}
+
+// Entrega o arquivo e confere se o site começou a enviá-lo. Só repete quando
+// nenhum envio partiu; assim a mesma foto nunca vai duas vezes.
+async function entregarArquivo(aba, campo, caminhoLocal) {
+  for (let tentativa=0;tentativa<3;tentativa++) {
+    if (tentativa) await campo.setInputFiles([]);
+    const partiu=aba.waitForRequest(r=>r.method()==='POST'&&r.url().startsWith(URL_UPLOAD),{timeout:ESPERA_INICIO_UPLOAD})
+      .then(()=>true,()=>false);
+    await campo.setInputFiles(caminhoLocal);
+    if (await partiu) return true;
+  }
+  return false;
+}
+
 async function enviarESelecionar(aba, caminhoLocal) {
   if (!path.isAbsolute(caminhoLocal)) return falha('upload','O caminho da fotografia não é absoluto.');
   if (!(await fs.stat(caminhoLocal).catch(()=>null))?.isFile())
     return falha('upload','A fotografia não está mais disponível na pasta configurada.');
   const acervo=await abrirAcervo(aba); if(!acervo.ok) return acervo;
+  await esperarAcervoCarregar(aba,acervo.dialog);
   const campo=aba.locator(SEL.campoArquivo);
   if (await campo.count()!==1) return falha('upload',`O campo ${SEL.campoArquivo} não foi encontrado.`);
   const anteriores=new Set((await lerCartoes(acervo.dialog)).map(item=>item.id));
   let retorno=null;
   const resposta=aba.waitForResponse(r=>r.request().method()==='POST'&&r.url().startsWith(URL_UPLOAD),{timeout:ESPERA_UPLOAD})
     .then(async r=>{let corpo;try{corpo=await r.json();}catch{corpo=await r.text().catch(()=>'');}retorno={status:r.status(),corpo};},()=>{});
-  await campo.setInputFiles(caminhoLocal); await resposta;
+  if (!await entregarArquivo(aba,campo,caminhoLocal))
+    return falha('upload','O site não começou a receber a fotografia.');
+  await resposta;
   if (!retorno) return falha('upload','O CMS não confirmou o upload da fotografia.');
   if (retorno.status>=400) return falha('upload',`O CMS recusou o upload (HTTP ${retorno.status}).`);
   const identidade=extrairIdentidade(retorno.corpo);
