@@ -73,8 +73,10 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
   const acesso = criarAcesso();
   // Muda a cada abertura do AutoXS: é como o celular sabe que ele voltou.
   const execucao = randomUUID();
+  let andamentoClaude = null, aoMudarClaude = null;
   const pendentes = criarPendentes({ abas, lerSituacao, enviarPagina, origens, escolher, registrarClaude,
-    envioSozinho:() => dados?.envioSozinho === true });
+    envioSozinho:() => dados?.envioSozinho === true,
+    aoMudarClaude:info => { andamentoClaude = info; aoMudarClaude?.(info); } });
   // Enquanto o lote roda, as abas são dele.
   const livre = () => { if (tarefas.atualizar?.ocupada) throw new Error('Aguarde o Atualizar terminar.'); };
   // Atualizar e Preencher seguem em trilhas separadas, como no painel.
@@ -405,12 +407,18 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
     },
     // Usado pelo Atualizar, com ou sem o controle pelo celular ligado.
     fotosClaude:{
+      // O painel do computador mostra o andamento.
+      acompanhar(aviso) { aoMudarClaude = aviso; if (andamentoClaude) aviso(andamentoClaude); },
       pausar:() => pendentes.pausarClaude(),
       retomar:() => pendentes.retomarClaude(),
       porConferir:aba => pendentes.fotoDoClaude(aba),
       async escolher(lista) {
         await carregar();
-        if (!lista.length || dados.claudeFotos === false || !claudeInstalado()) return 0;
+        if (!lista.length || dados.claudeFotos === false) return 0;
+        if (!claudeInstalado()) {
+          pendentes.avisarClaude('O Claude ainda não está ligado neste computador. Abra "LIGAR CLAUDE NAS FOTOS.bat", espere o "PRONTO" e reinicie o AutoXS.');
+          return 0;
+        }
         pendentes.escolherComClaude(lista);
         return lista.length;
       }

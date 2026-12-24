@@ -7,6 +7,7 @@ const { lerImageId, editarMetadadosLocais } = require('./foto-cms-adicao');
 const { criarMiniaturas, urlDaImagem } = require('./celular-imagem');
 const { sugerirChapeus } = require('./sugestoes-chapeu');
 const { textoParaHtml } = require('./texto-para-html');
+const { avisarNaAba } = require('./aviso-claude');
 
 const ORIGENS = ['https://redacao.tribunaweb.com.br'];
 const CAMPOS = { chapeu:'#inp_hat, input[name="hat"]', titulo:'#inp_title, input[name="title"]',
@@ -34,7 +35,9 @@ const noPrazo = (tarefa, ms, padrao) => {
 
 function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS, escolher = escolherComClaude, registrarClaude = () => {},
   // Ligado pelo operador: completar a matéria pelo celular já a envia ao site.
-  envioSozinho = () => false }) {
+  envioSozinho = () => false,
+  // Recebe o andamento da escolha de fotos, para o painel do computador.
+  aoMudarClaude = () => {} }) {
   const ids = new WeakMap();
   const ocupadas = new WeakSet();
   // Crédito informado no texto da matéria, aplicado quando a foto for escolhida.
@@ -56,6 +59,11 @@ function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS, es
   // achou foto. Quando aparece foto nova, as repetidas dessas podem aproveitar.
   const usadas = new Map(), semSucesso = new Map();
   let esperaClaude = [], rodandoClaude = null, pausadoClaude = false, avisoClaude = '';
+  const contagem = { total:0, feitas:0, achadas:0, atual:'' };
+  const contarClaude = mudanca => {
+    Object.assign(contagem, mudanca);
+    aoMudarClaude({ ...contagem, trabalhando:contagem.feitas < contagem.total, aviso:avisoClaude });
+  };
   const naFila = id => trabalhos.get(id)?.faltam > 0;
   // Última conferência de cada matéria (falta foto, falta chapéu ou pronta).
   const conferidas = new Map();
@@ -185,7 +193,7 @@ function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS, es
         const id = idDe(aba), trabalho = trabalhos.get(id);
         const naEspera = esperaClaude.some(e => e.aba === aba);
         // Não mexe na aba em que o computador está trabalhando.
-        if (naFila(id)) { materias.push({ id, titulo:trabalho.titulo, andamento:trabalho.rotulo }); continue; }
+        if (naFila(id)) { materias.push({ id, titulo:trabalho.titulo, andamento:trabalho.rotulo, ...(trabalho.claude ? { claudeAgora:true } : {}) }); continue; }
         if (preenchendo.has(id)) { materias.push({ id, titulo:preenchendo.get(id), andamento:'Preenchendo' }); continue; }
         const titulo = titulos[i] || conferidas.get(id)?.titulo;
         if (!titulo || enviadas.get(id) === titulo) continue;
@@ -327,38 +335,56 @@ function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS, es
     for (let i = 0; trocar && ocupadas.has(aba) && i < 120; i++) await new Promise(pronto => setTimeout(pronto, 500));
     const pular = naFila(id) || preenchendo.has(id) || ocupadas.has(aba) ? 'ocupada'
       : !trocar && Date.now() - (abertasEm.get(id) || 0) < EM_USO ? 'aberta agora no celular' : '';
-    if (pular) { registrarClaude(`pulou (${pular}): ${conferidas.get(id)?.titulo || id}`); return; }
+    if (pular) { void avisarNaAba(aba, { estado:null }); registrarClaude(`pulou (${pular}): ${conferidas.get(id)?.titulo || id}`); return; }
     const avisosAntes = trabalhos.get(id)?.avisos || [];
     const trabalho = { titulo:conferidas.get(id)?.titulo || await lerTituloRapido(aba) || 'Matéria', faltam:1,
       rotulo:'Claude escolhendo a foto', avisos:[], fim:0, claude:true };
     trabalhos.set(id, trabalho);
     registrarClaude(`começou: ${trabalho.titulo}`);
+    // A conferência das repetidas é rápida e silenciosa: só avisa se achar foto.
+    const avisar = async (estado, titulo, texto) => { if (!soRepetida || estado === 'pronta') await avisarNaAba(aba, { estado, titulo, texto }); };
+    if (!soRepetida) contarClaude({ atual:trabalho.titulo });
+    await avisar('trabalhando', 'O Claude está escolhendo a foto…', 'Lendo a matéria');
     try {
       await usar(id, async () => {
         // Sem certeza de que falta foto, não troca nada.
         const temImagem = (await lerSituacao(aba)).temImagem;
-        if (!trocar && temImagem !== false) { semSucesso.delete(id); registrarClaude('pulou: já tem foto ou não deu para confirmar'); return; }
+        if (!trocar && temImagem !== false) { await avisar(null); semSucesso.delete(id); registrarClaude('pulou: já tem foto ou não deu para confirmar'); return; }
         const resumo = await lerResumo(aba);
         // Quem pede outra foto não quer a mesma de novo.
         const outras = trocar && temImagem !== false ? [] : [...usadas].filter(([outra]) => outra !== id).map(([, usada]) => usada);
         const { foto, ilustrativa, motivo } = await escolher(resumo,
-          async (termo, quantos) => (await buscarFotos(aba, { termo, quantos })).fotos, { usadas:outras, soRepetida });
+          async (termo, quantos) => {
+            await avisar('trabalhando', 'O Claude está escolhendo a foto…', `Procurando “${termo}” no banco`);
+            const { fotos } = await buscarFotos(aba, { termo, quantos });
+            await avisar('trabalhando', 'O Claude está escolhendo a foto…', 'Olhando e comparando as fotos');
+            return fotos;
+          }, { usadas:outras, soRepetida });
         registrarClaude(foto ? `escolheu ${foto.id} (${foto.nome}), ${ilustrativa ? 'ilustrativa' : 'direta'}: ${motivo}` : soRepetida ? 'não é repetida de matéria com foto' : `sem foto: ${motivo}`);
         if (!foto) {
+          await avisar('falta', 'O Claude não achou foto que sirva', `${motivo || 'Nada no banco combinou.'} Escolha uma foto você.`);
           if (soRepetida) trabalho.avisos.push(...avisosAntes);
           else { trabalho.avisos.push(`O Claude não achou foto que sirva: ${motivo}`); if (temImagem === false) semSucesso.set(id, { aba, resumo }); }
           return;
         }
+        await avisar('trabalhando', 'O Claude escolheu a foto', 'Colocando na matéria');
         const { aviso } = await escolherFoto(aba, { fotoId:foto.id, nome:foto.nome, ilustrativa, credito:creditos.get(await lerTitulo(aba)) });
         comFotoDoCelular.add(aba);
         escolhas.set(aba, { fotoId:String(foto.id), ilustrativa, motivo, vista:false });
         lembrarFoto(id, resumo, foto, ilustrativa);
         if (aviso) trabalho.avisos.push(aviso);
+        if (!soRepetida) contagem.achadas++;
+        await avisar('pronta', `Foto escolhida pelo Claude${ilustrativa ? ' (ilustrativa)' : ''}`, `${motivo} Confira antes de enviar.${aviso ? ' ' + aviso : ''}`);
       });
     } catch (erro) {
+      void avisar('falta', 'O Claude não escolheu a foto', mensagemSimples(erro));
       registrarClaude('erro: ' + erro.message);
       if (!erro.parar) trabalho.avisos.push(mensagemSimples(erro));
-      else { avisoClaude = erro.message; esperaClaude = []; }
+      else {
+        avisoClaude = erro.message;
+        for (const { aba:outra } of esperaClaude) void avisarNaAba(outra, { estado:null });
+        esperaClaude = [];
+      }
     } finally {
       trabalho.faltam = 0; trabalho.fim = Date.now();
       conferidas.delete(id); revisao++;
@@ -367,14 +393,27 @@ function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS, es
   }
   function andarClaude() {
     rodandoClaude ||= (async () => {
-      while (esperaClaude.length && !pausadoClaude) await escolherUma(esperaClaude.shift());
+      while (esperaClaude.length && !pausadoClaude) {
+        const proxima = esperaClaude.shift();
+        await escolherUma(proxima).catch(erro => registrarClaude('erro: ' + erro.message));
+        // Sem mais nenhuma na espera, a contagem termina, mesmo que a fila tenha parado no meio.
+        if (!proxima.soRepetida) contarClaude({ feitas:esperaClaude.some(e => !e.soRepetida) ? Math.min(contagem.feitas + 1, contagem.total) : contagem.total, atual:'' });
+      }
     })().finally(() => { rodandoClaude = null; if (esperaClaude.length && !pausadoClaude) andarClaude(); });
   }
 
   return { ...acoes,
     escolherComClaude(lista, { trocar = false } = {}) {
       avisoClaude = '';
-      for (const aba of lista) if (!esperaClaude.some(e => e.aba === aba)) esperaClaude.push({ aba, trocar });
+      if (contagem.feitas >= contagem.total) Object.assign(contagem, { total:0, feitas:0, achadas:0, atual:'' });
+      for (const aba of lista) {
+        if (esperaClaude.some(e => e.aba === aba && !e.soRepetida)) continue;
+        esperaClaude = esperaClaude.filter(e => e.aba !== aba);
+        esperaClaude.push({ aba, trocar });
+        contagem.total++;
+        void avisarNaAba(aba, { estado:'espera', titulo:'O Claude vai escolher a foto', texto:'Esta matéria está na fila.' });
+      }
+      contarClaude({});
       for (const [id, { aba }] of semSucesso) if (!permitida(aba)) semSucesso.delete(id);
       revisao++;
       andarClaude();
@@ -384,6 +423,7 @@ function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS, es
       const aba = abas().find(p => permitida(p) && idDe(p) === id);
       if (!aba) throw new Error('Essa matéria já foi enviada ou a aba foi fechada. Atualize a lista.');
       if (naFila(id) || preenchendo.has(id)) throw new Error('O computador ainda está trabalhando nesta matéria. Aguarde terminar.');
+      if (esperaClaude.some(e => e.aba === aba && !e.soRepetida)) contagem.total--;
       esperaClaude = esperaClaude.filter(e => e.aba !== aba);
       this.escolherComClaude([aba], { trocar:true });
       return {};
@@ -392,6 +432,8 @@ function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS, es
     async pausarClaude() { pausadoClaude = true; await rodandoClaude; },
     retomarClaude() { pausadoClaude = false; andarClaude(); },
     avisoClaude:() => avisoClaude,
+    // Motivo de o Claude nem começar, para não parecer que ele está trabalhando.
+    avisarClaude(texto) { avisoClaude = texto; revisao++; contarClaude({ total:0, feitas:0, achadas:0, atual:'' }); },
     fotoDoClaude:async aba => Boolean(await escolhaAtual(aba)),
     comecarPreenchimento(aba, titulo) {
       const id = idDe(aba);

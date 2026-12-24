@@ -140,6 +140,16 @@ footer { color: #91a79b; font-size: 13px; line-height: 1.65; padding: 22px 12px 
 @media(max-width: 480px) { .card { padding: 28px 22px; } .geradores { grid-template-columns: 1fr; } }
 #escolher-pagina label { display: flex; align-items: center; gap: 10px; margin-top: 14px; cursor: pointer; }
 #escolher-pagina label input { flex: none; width: auto; margin: 0; }
+#claude-andamento[hidden] { display: none; }
+.claude-andamento { display: flex; align-items: center; gap: 14px; margin-top: 16px; padding: 14px 16px; border-radius: 12px; background: #183b29; color: #fff; font-size: 14px; line-height: 1.45; text-align: left; }
+.claude-andamento strong, .claude-andamento div > span { display: block; overflow-wrap: anywhere; }
+.claude-andamento[data-estado="falta"] { background: #4a2a00; }
+.claude-pontos { flex: none; display: flex; gap: 5px; }
+.claude-pontos i { width: 9px; height: 9px; border-radius: 50%; background: #a2edc5; animation: claude-ponto 1s ease-in-out infinite; }
+.claude-pontos i:nth-child(2) { animation-delay: .16s; } .claude-pontos i:nth-child(3) { animation-delay: .32s; }
+.claude-andamento:not([data-estado="trabalhando"]) .claude-pontos { display: none; }
+@keyframes claude-ponto { 0%, 100% { transform: none; opacity: .4; } 50% { transform: translateY(-7px); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .claude-pontos i { animation: none; } }
 #claude-fotos-estado { margin: 4px 0 14px 23px; }
 </style>
 <link rel="stylesheet" href="preferencias-visuais.css">
@@ -156,6 +166,10 @@ footer { color: #91a79b; font-size: 13px; line-height: 1.65; padding: 22px 12px 
     <button id="compartilhar" class="compartilhar" type="button">Links de matérias</button>
     <div class="geradores"><button id="gerador-artes" class="compartilhar" type="button">Gerador de Artes</button><button id="gerador-videos" class="compartilhar" type="button">Download e Transcrição</button></div>
     <div aria-live="polite" role="status"><p id="status">A conferência começa quando você clicar.</p><p id="materia"></p><p id="motivo-pendencia" hidden></p></div>
+    <div id="claude-andamento" class="claude-andamento" hidden>
+      <span class="claude-pontos" aria-hidden="true"><i></i><i></i><i></i></span>
+      <div><strong id="claude-andamento-titulo" role="status"></strong><span id="claude-andamento-texto"></span></div>
+    </div>
     <div class="summary" id="resumo" hidden>
       <div class="stat"><strong id="enviadas">0</strong><span>matérias enviadas</span></div>
       <div class="stat"><strong id="pendentes">0</strong><span>para conferir manualmente</span></div>
@@ -422,6 +436,15 @@ escolhaPagina.querySelectorAll('[data-pagina]').forEach(b => b.addEventListener(
   if ((await window.confirmarInicioAtualizacao?.(Number(b.dataset.pagina))) !== false)
     void atualizarPagina(Number(b.dataset.pagina), modo);
 }));
+// Andamento da escolha de fotos, que continua depois de o Atualizar terminar.
+window.mostrarClaude = ({ total, feitas, achadas, atual, trabalhando, aviso }) => {
+  const caixa = document.querySelector('#claude-andamento');
+  caixa.hidden = !total && !aviso;
+  caixa.dataset.estado = trabalhando ? 'trabalhando' : aviso ? 'falta' : 'pronta';
+  document.querySelector('#claude-andamento-titulo').textContent = trabalhando ? `O Claude está escolhendo as fotos: ${Math.min(feitas + 1, total)} de ${total}`
+    : aviso ? 'O Claude não está escolhendo as fotos' : `O Claude terminou: ${achadas} de ${total} com foto`;
+  document.querySelector('#claude-andamento-texto').textContent = trabalhando ? atual : aviso || 'Confira a foto em cada aba antes de enviar.';
+};
 window.exibirProgresso = mensagem => {
   const texto = String(mensagem).trim();
   if (texto.startsWith('Agência Brasil:') || texto.startsWith('Revisão editorial:')) {

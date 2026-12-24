@@ -171,7 +171,7 @@ test('a foto do Claude espera a conferência no celular antes do envio', async t
   controle.fotosClaude.retomar();
   await celular.locator('[data-ir=pendentes]').click();
   const item = n => celular.locator('#p-lista .pendente').filter({ hasText:'Matéria ' + n });
-  await item(1).getByText('Claude escolhendo a foto').waitFor();
+  await item(1).getByText('O Claude está escolhendo a foto').waitFor();
   await item(2).getByText('O Claude vai escolher a foto').waitFor();
   if (process.env.TELAS) await celular.screenshot({ path:process.env.TELAS + '/fila.png' });
   while (!liberar) await new Promise(r => setTimeout(r, 20));

@@ -378,6 +378,9 @@ async function criarPainelManual(context, atualizar, enviarAoSite, janelaAdicao 
   });
   if (producao) await producao.integrar(painel);
   await painel.goto(url);
+  controleCelular?.fotosClaude?.acompanhar(info => {
+    if (!painel.isClosed()) void painel.evaluate(dados => window.mostrarClaude?.(dados), info).catch(() => {});
+  });
   const botaoVideosDisponivel = await painel.evaluate(() => {
     const botao = document.querySelector('#gerador-videos');
     return Boolean(botao && botao.getClientRects().length && getComputedStyle(botao).visibility !== 'hidden');
