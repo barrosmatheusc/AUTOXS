@@ -107,3 +107,27 @@ test('a caixa do Claude liga e desliga no computador, sem depender do celular', 
     assert.equal((await controle.claudeFotos()).ligado, true);
   } finally { await context.close(); await fs.rm(pasta, { recursive:true, force:true }); }
 });
+
+// O navegador do AutoXS descarta window.confirm: o botão parecia não fazer nada.
+test('o botão de reiniciar pergunta na própria tela e só reinicia com o sim', async () => {
+  const context = await browser.newContext({ viewport:{ width:1100, height:820 } });
+  let pedidos = 0; const contar = () => { pedidos++; };
+  try {
+    const painel = await criarPainelManual(context, async () => ({}));
+    const reiniciar = painel.locator('#reiniciar-autoxs');
+    await reiniciar.click();
+    await painel.locator('#confirmar-cancelar').click();
+    assert.equal(await reiniciar.isEnabled(), true);
+    // Sem ninguém para reiniciar, o motivo aparece na tela e o botão volta.
+    await reiniciar.click();
+    await painel.locator('#confirmar-sim').click();
+    await painel.locator('#status').getByText('Reinicie o AutoXS manualmente').waitFor();
+    assert.equal(await reiniciar.isEnabled(), true);
+    process.on('autoxs:reiniciar', contar);
+    await reiniciar.click();
+    await painel.locator('#confirmar-sim').click();
+    await painel.waitForFunction(() => document.querySelector('#reiniciar-autoxs').textContent === '…');
+    for (let i = 0; i < 50 && !pedidos; i++) await new Promise(r => setTimeout(r, 20));
+    assert.equal(pedidos, 1);
+  } finally { process.off('autoxs:reiniciar', contar); await context.close(); }
+});

@@ -30,10 +30,11 @@ function fecharNavegadores(perfis, iniciar = spawn) {
 }
 
 // "cmd /c" faz a janela preta fechar junto com o AutoXS; com o "start" direto
-// no .bat ela ficava aberta, e sobrava uma a cada reinício.
+// no .bat ela ficava aberta, e sobrava uma a cada reinício. "/normal" mostra a
+// janela nova, já que esta etapa roda escondida.
 function abrirDeNovo(pasta, iniciar = spawn) {
   const iniciador = path.join(pasta, 'AUTOXS.bat');
-  iniciar('cmd.exe', ['/d', '/s', '/c', `"ping -n 3 127.0.0.1 >nul & start "AutoXS" cmd.exe /d /c ""${iniciador}"""`],
+  iniciar('cmd.exe', ['/d', '/s', '/c', `"ping -n 3 127.0.0.1 >nul & start "AutoXS" /normal cmd.exe /d /c ""${iniciador}"""`],
     { cwd:pasta, detached:true, stdio:'ignore', windowsHide:true, windowsVerbatimArguments:true }).unref();
 }
 

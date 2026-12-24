@@ -22,7 +22,7 @@ test('fecha, confere os navegadores do AutoXS, abre de novo e só então sai', a
   assert.deepEqual(f.passos.map(p => p[0]), ['powershell.exe', 'cmd.exe', 'sair']);
   assert.equal(f.passos[0][2].env.AUTOXS_PERFIS, base.perfis.join('|'));
   assert.ok(!f.passos[0][1].includes('Auto XS'), 'o caminho não entra no texto do comando');
-  assert.match(f.passos[1][1], /start "AutoXS" cmd\.exe \/d \/c ""C:\\Auto XS[\\/]AUTOXS\.bat"""$/);
+  assert.match(f.passos[1][1], /start "AutoXS" \/normal cmd\.exe \/d \/c ""C:\\Auto XS[\\/]AUTOXS\.bat"""$/);
   assert.equal(f.passos[1][2].detached, true);
 });
 

@@ -494,12 +494,12 @@ async function atualizarPagina(pagina, modo = 'visivel') {
 <script>
 document.querySelector('#reiniciar-autoxs').addEventListener('click', async evento => {
   const botao = evento.currentTarget;
-  if (!confirm('Reiniciar o AutoXS? Todas as janelas do AutoXS serão fechadas e abertas de novo. Termine de postar as matérias abertas antes.')) return;
+  if (!await window.confirmarAutoXS('Reiniciar o AutoXS? Todas as janelas do AutoXS serão fechadas e abertas de novo. Termine de postar as matérias abertas antes.')) return;
   botao.disabled = true; botao.textContent = '…';
   try {
     const resposta = await window.reiniciarAutoXS();
     if (!resposta?.ok) throw new Error(resposta?.mensagem || 'Não foi possível reiniciar.');
-  } catch (erro) { botao.disabled = false; botao.textContent = '⟳'; alert(erro.message); }
+  } catch (erro) { botao.disabled = false; botao.textContent = '⟳'; document.querySelector('#status').textContent = erro.message; }
 });
 </script>
 <script src="lembretes-painel.js"></script>
