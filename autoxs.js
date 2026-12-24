@@ -22,6 +22,7 @@ const { prepararImagensAgenciaBrasil, analisarImagensAgenciaBrasil, extrairHtmlR
 const { lerCategoriaAtual, gerarImagemPorSolicitacao, imagemEmGeracao } = require('./imagem-rj');
 const { carregarIntegracaoLocal } = require('./integracao-local');
 const { criarControleCelular } = require('./celular');
+const { criarProcessadorVideos } = require('./gerador-videos-processamento');
 const { protegerContraQuedas, registrarErro } = require('./registro-erros');
 const { criarRegistroClaude } = require('./registro-claude');
 const { esperarListagemEstavel } = require('./espera-listagem');
@@ -1527,7 +1528,8 @@ async function executar() {
     abas:() => [context, ...contextosDiscretos].flatMap(contexto => contexto.pages()),
     lerSituacao:lerPendencias,
     enviarPagina:(aba, informar) => enviarMateria(aba, false, informar),
-    seletorFotos:criarSeletorFotosCms({ criarAba:() => janelaAdicao.newPage(), garantirLogin }) });
+    seletorFotos:criarSeletorFotosCms({ criarAba:() => janelaAdicao.newPage(), garantirLogin }),
+    criarVideos:async informar => criarProcessadorVideos({ informar, pastaInicial:(await criarPreferenciasAutoXS().ler()).pastaVideos }) });
   context.on('close', () => { void controleCelular.encerrar(); });
   await criarPainelManual(context, atualizarMaterias, envioAoSite,
   janelaAdicao, historico, compartilhamento, buscadorLinks, undefined, undefined, integracaoLocal, seletorFotosCms, controleCelular);

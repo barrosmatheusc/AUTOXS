@@ -17,8 +17,8 @@ button { width: 100%; margin-top: 12px; padding: 15px; border: 0; border-radius:
 button.sec { background: #263d34; color: #d7f6e5; border: 1px solid #668c77; }
 button:disabled { opacity: .5; }
 .dupla { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-nav { position: fixed; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 8px 8px max(8px, env(safe-area-inset-bottom)); background: #101817; border-top: 1px solid #35473e; }
-nav button { margin: 0; padding: 12px 2px; font-size: 13px; }
+nav { position: fixed; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; padding: 8px 6px max(8px, env(safe-area-inset-bottom)); background: #101817; border-top: 1px solid #35473e; }
+nav button { margin: 0; padding: 12px 0; font-size: 12px; }
 .tarefa { font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
 .tarefa[data-ok="false"] { color: #ffbbb5; }
 .materia { border-top: 1px solid #35473e; padding: 12px 0; overflow-wrap: anywhere; }
@@ -58,6 +58,7 @@ h2 { font-size: 18px; margin: 14px 0 8px; }
 #fotos-grade .legenda { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; width: 100%; height: 2.6em; margin: 5px 0 1px; overflow-wrap: anywhere; }
 #n-foto { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; font-size: 14px; overflow-wrap: anywhere; }
 #n-foto img { width: 96px; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 8px; }
+#v-lista button { text-align: left; background: #13201a; color: #edf5f1; border: 1px solid #35473e; font-weight: 400; margin-top: 8px; overflow-wrap: anywhere; }
 #aviso { min-height: 20px; color: #ffe0a1; font-size: 14px; overflow-wrap: anywhere; }
 </style>
 </head>
@@ -180,11 +181,43 @@ h2 { font-size: 18px; margin: 14px 0 8px; }
     </div>
   </section>
 
+  <section data-aba="video" hidden>
+    <form id="v-form" class="cartao">
+      <strong>Baixar e transcrever vídeo</strong>
+      <label for="v-link">Link do Instagram</label><input id="v-link" inputmode="url" autocapitalize="none" autocomplete="off" placeholder="Cole o link do Reel ou da publicação" required>
+      <button id="v-baixar">Baixar e transcrever</button>
+      <button class="sec" type="button" id="v-cancelar" hidden>Cancelar</button>
+      <p class="dica" style="margin-top:12px">Só vídeos públicos do Instagram.</p>
+    </form>
+    <div id="v-destino" class="cartao">
+      <div class="tarefa">Pasta no computador:<br><strong id="v-pasta">…</strong></div>
+      <button class="sec" type="button" id="v-trocar">Trocar pasta</button>
+    </div>
+    <div id="v-pastas" class="cartao" hidden>
+      <div class="tarefa"><strong id="v-caminho"></strong></div>
+      <button type="button" id="v-usar">Salvar vídeos aqui</button>
+      <div class="dupla"><button class="sec" type="button" id="v-acima">← Voltar</button><button class="sec" type="button" id="v-nova">Nova pasta</button></div>
+      <div id="v-lista"></div>
+      <button class="sec" type="button" id="v-fechar">Cancelar</button>
+    </div>
+    <div id="v-pronto" class="cartao" hidden>
+      <button type="button" id="v-salvar">Salvar vídeo no celular</button>
+      <p class="tarefa" id="v-erro" hidden></p>
+      <button class="sec" type="button" id="v-repetir" hidden>Tentar transcrever de novo</button>
+      <div id="v-texto">
+        <label for="v-transcricao">Transcrição (confira antes de usar)</label><textarea id="v-transcricao" rows="12"></textarea>
+        <button type="button" id="v-copiar">Copiar transcrição</button>
+        <button class="sec" type="button" id="v-txt">Salvar em TXT</button>
+      </div>
+    </div>
+  </section>
+
   <nav>
     <button data-ir="atualizar">Atualizar</button>
     <button class="sec" data-ir="pendentes">Pendentes</button>
     <button class="sec" data-ir="materia">Nova matéria</button>
     <button class="sec" data-ir="links">Links</button>
+    <button class="sec" data-ir="video">Vídeo</button>
   </nav>
 </main>
 
@@ -221,6 +254,7 @@ async function acompanhar() {
     claudePronto = claude.instalado;
     $('#fotos-claude').hidden = fotoNova || !claudePronto;
     mostrarPreenchida(tarefas.preencher, fila);
+    mostrarVideo(tarefas.video);
     // A fila andou: atualiza a lista sem tirar a pessoa de onde está.
     if (fila !== filaVista) { filaVista = fila; if (atual === null && !$('[data-aba=pendentes]').hidden) listarPendentes(true); }
     $('#tarefas').replaceChildren(...Object.values(tarefas).filter(Boolean).map(t => {
@@ -382,6 +416,88 @@ $('#carregar-links').onclick = e => agir(e.target, async () => {
   }));
   if (!materias.length) avisar('Nenhuma matéria encontrada.');
 });
+
+// Vídeo: o computador baixa e transcreve; o celular recebe o texto e o arquivo.
+let videoVisto = '', buscandoVideo = false;
+async function mostrarVideo(tarefa) {
+  const ocupada = Boolean(tarefa?.ocupada);
+  $('#v-baixar').hidden = ocupada; $('#v-cancelar').hidden = !ocupada;
+  if (ocupada) $('#v-pronto').hidden = true;
+  const id = !ocupada && tarefa?.videoId || '';
+  if (!id) { if (!ocupada) videoVisto = ''; return; }
+  if (buscandoVideo) return;
+  // Já está na tela: não apaga as correções feitas no texto.
+  if (id === videoVisto) { $('#v-pronto').hidden = false; return; }
+  buscandoVideo = true;
+  try {
+    const { transcricao, erro } = await pedir('video');
+    $('#v-transcricao').value = transcricao;
+    $('#v-texto').hidden = !transcricao;
+    $('#v-erro').hidden = Boolean(transcricao);
+    $('#v-erro').textContent = erro ? '⚠️ A transcrição falhou: ' + erro : 'Este vídeo não tem fala para transcrever.';
+    $('#v-repetir').hidden = !erro;
+    $('#v-pronto').hidden = false;
+    videoVisto = id;
+  } catch { /* Tenta de novo na próxima volta. */ }
+  finally { buscandoVideo = false; }
+}
+// Pasta dos vídeos: a mesma escolha vale para o computador.
+let pastaAberta = null;
+function mostrarPastas(lista) {
+  pastaAberta = lista;
+  $('#v-destino').hidden = true; $('#v-pastas').hidden = false;
+  $('#v-caminho').textContent = lista.caminho || 'Escolha onde salvar os vídeos';
+  // No começo da lista ainda não há pasta aberta para usar.
+  $('#v-usar').hidden = $('#v-pastas .dupla').hidden = !lista.caminho;
+  $('#v-lista').replaceChildren(...lista.pastas.map(({ nome, caminho }) => {
+    const botao = document.createElement('button'); botao.type = 'button'; botao.textContent = '📁 ' + nome;
+    botao.onclick = () => abrirPasta(botao, caminho);
+    return botao;
+  }));
+  if (!lista.pastas.length) $('#v-lista').textContent = 'Não há outras pastas aqui dentro.';
+  $('#v-pastas').scrollIntoView();
+}
+const abrirPasta = (botao, caminho) => agir(botao, async () => mostrarPastas(await pedir('abrirPastas', { caminho })));
+function fecharPastas(pasta) {
+  if (pasta) $('#v-pasta').textContent = pasta;
+  $('#v-pastas').hidden = true; $('#v-destino').hidden = false;
+}
+$('[data-ir=video]').addEventListener('click', async () => {
+  try { $('#v-pasta').textContent = (await pedir('pastaVideos')).pasta; }
+  catch (erro) { $('#v-pasta').textContent = erro.message; }
+});
+$('#v-trocar').onclick = e => abrirPasta(e.target, '');
+$('#v-acima').onclick = e => abrirPasta(e.target, pastaAberta.acima);
+$('#v-fechar').onclick = () => fecharPastas();
+$('#v-usar').onclick = e => agir(e.target, async () => {
+  fecharPastas((await pedir('salvarPastaVideos', { caminho:pastaAberta.caminho })).pasta);
+  avisar('Pasta trocada. Vale para os próximos vídeos, também no computador.'); scrollTo(0, 0);
+});
+$('#v-nova').onclick = e => {
+  const nome = prompt('Nome da nova pasta:');
+  if (nome) agir(e.target, async () => mostrarPastas(await pedir('criarPastaVideos', { dentro:pastaAberta.caminho, nome })));
+};
+function baixarNoCelular(endereco, nome) {
+  const link = document.createElement('a'); link.href = endereco; link.download = nome || '';
+  document.body.append(link); link.click(); link.remove();
+}
+$('#v-form').onsubmit = e => {
+  e.preventDefault();
+  agir($('#v-baixar'), async () => {
+    await pedir('baixarVideo', { link:$('#v-link').value });
+    $('#v-link').value = ''; $('#v-link').blur(); scrollTo(0, 0);
+    await acompanhar();
+  });
+};
+$('#v-cancelar').onclick = e => agir(e.target, async () => { await pedir('cancelarVideo'); await acompanhar(); });
+$('#v-repetir').onclick = e => agir(e.target, async () => { await pedir('repetirTranscricao'); scrollTo(0, 0); await acompanhar(); });
+$('#v-salvar').onclick = e => agir(e.target, async () => baixarNoCelular((await pedir('enderecoVideo')).endereco));
+$('#v-copiar').onclick = e => agir(e.target, async () => { await copiar($('#v-transcricao').value); avisar('Texto copiado.'); scrollTo(0, 0); });
+$('#v-txt').onclick = () => {
+  const endereco = URL.createObjectURL(new Blob([$('#v-transcricao').value], { type:'text/plain;charset=utf-8' }));
+  baixarNoCelular(endereco, 'transcricao-video.txt');
+  setTimeout(() => URL.revokeObjectURL(endereco), 30000);
+};
 
 // Pendentes: foto, depois chapéu, depois o resumo para enviar.
 let buscaSeguinte = null, termoMexido = false, ultimoTermo = '';

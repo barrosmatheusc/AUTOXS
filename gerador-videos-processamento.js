@@ -327,4 +327,4 @@ function criarProcessadorVideos({ pastaDados = PASTA_DADOS, executar = executarC
   return { iniciar, tentarTranscricao, cancelar, obterPastaDestino, escolherPastaDestino, definirPastaDestino, abrirPastaVideo };
 }
 
-module.exports = { validarUrlInstagram, executarComando, criarProcessadorVideos, escolherPastaWindows };
+module.exports = { validarUrlInstagram, executarComando, criarProcessadorVideos, escolherPastaWindows, pastaDownloadsWindows };

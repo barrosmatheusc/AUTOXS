@@ -7,6 +7,8 @@ const path = require('node:path');
 const { criarControleCelular, enderecosDaRede, hostPermitido, guardarFoto } = require('../celular');
 const { esperarListagemEstavel } = require('../espera-listagem');
 const { montarTextoCompartilhamento } = require('../compartilhar-materias');
+const { criarPastasVideos } = require('../pastas-videos');
+const { criarPreferenciasAutoXS } = require('../preferencias-autoxs');
 const { chromium } = require('playwright');
 
 const SENHA = 'senha-de-teste-123';
@@ -204,4 +206,144 @@ test('a busca de fotos é montada tocando nas palavras, sem digitar', async t =>
   assert.deepEqual(buscas[2], ['GCM Silva', 1]);
   await pagina.locator('#palavras-limpar').click();
   assert.equal(await pagina.locator('#fotos-termo').inputValue(), '');
+});
+
+const REEL = 'https://www.instagram.com/reel/ABC_123/';
+const conferirAte = async (condicao, limite = 5000) => {
+  for (const fim = Date.now() + limite; Date.now() < fim; await new Promise(r => setTimeout(r, 20))) { const valor = await condicao(); if (valor) return valor; }
+  throw new Error('Tempo esgotado.');
+};
+function baixarArquivo(porta, caminho, cabecalhos = {}) {
+  return new Promise((resolver, rejeitar) => http.get({ host:'127.0.0.1', port:porta, path:caminho, headers:cabecalhos }, res => {
+    const partes = []; res.on('data', d => partes.push(d));
+    res.on('end', () => resolver({ status:res.statusCode, cabecalhos:res.headers, corpo:Buffer.concat(partes) }));
+  }).on('error', rejeitar));
+}
+async function comVideo(t, processador) {
+  const pasta = await fs.mkdtemp(path.join(os.tmpdir(), 'autoxs-video-'));
+  t.after(() => fs.rm(pasta, { recursive:true, force:true }));
+  const caminho = path.join(pasta, 'Instagram_ABC_123.mp4');
+  await fs.writeFile(caminho, Buffer.alloc(200000, 7));
+  const pronto = { caminho, arquivo:'Instagram_ABC_123.mp4', transcricao:'Olá, João.', erroTranscricao:null };
+  const m = await ligado(t, { criarVideos:async informar => processador({ informar, pronto }) });
+  return { ...m, caminho, pronto };
+}
+
+test('vídeo: baixa pelo celular e o arquivo só sai com endereço sorteado', async t => {
+  const links = [];
+  const { controle, porta, caminho } = await comVideo(t, ({ informar, pronto }) => ({
+    iniciar:async url => { links.push(url); informar('⏳ Baixando vídeo...'); return pronto; }, cancelar:() => false }));
+  assert.equal((await pedir(porta, '/api/baixarVideo', { link:REEL })).status, 401);
+  const auth = { 'X-AutoXS':(await login(porta)).token };
+  const api = (acao, corpo) => pedir(porta, '/api/' + acao, corpo, auth);
+  assert.match((await api('baixarVideo', { link:'https://example.com/v' })).mensagem, /Instagram/);
+  assert.match((await api('enderecoVideo')).mensagem, /outra vez/);
+  assert.equal((await api('baixarVideo', { link:`olha: ${REEL}?igsh=abc` })).ok, true);
+  await conferirAte(async () => (await api('estado')).tarefas.video.videoId);
+  assert.deepEqual(links, [REEL]);
+  const texto = await api('video');
+  assert.equal(texto.transcricao, 'Olá, João.');
+  assert.ok(!JSON.stringify([texto, (await api('estado')).tarefas.video]).includes(path.dirname(caminho)));
+  const { endereco } = await api('enderecoVideo');
+  const arquivo = await baixarArquivo(porta, endereco);
+  assert.equal(arquivo.status, 200);
+  assert.equal(arquivo.corpo.length, 200000);
+  assert.match(arquivo.cabecalhos['content-disposition'], /^attachment; filename="Instagram_ABC_123\.mp4"$/);
+  assert.equal((await baixarArquivo(porta, endereco, { Host:'site-malicioso.com' })).status, 403);
+  assert.equal((await baixarArquivo(porta, '/video/' + '0'.repeat(64))).status, 404);
+  assert.equal((await baixarArquivo(porta, '/video/../celular.json')).status, 404);
+  await controle.definirAcesso({ usuario:'redacao', senha:'outra-senha-456' });
+  assert.equal((await baixarArquivo(porta, endereco)).status, 404);
+});
+
+test('vídeo: cancela, avisa quando falta instalar e não aceita dois ao mesmo tempo', async t => {
+  let falhar;
+  const { porta } = await comVideo(t, () => ({ iniciar:() => new Promise((_, rejeitar) => { falhar = rejeitar; }),
+    cancelar:() => { falhar(new Error('Processamento cancelado.')); return true; } }));
+  const auth = { 'X-AutoXS':(await login(porta)).token };
+  const api = (acao, corpo) => pedir(porta, '/api/' + acao, corpo, auth);
+  const fim = () => conferirAte(async () => { const { video } = (await api('estado')).tarefas; return !video.ocupada && video; });
+  await api('baixarVideo', { link:REEL });
+  assert.match((await api('baixarVideo', { link:REEL })).mensagem, /em andamento/);
+  assert.equal((await api('cancelarVideo')).ok, true);
+  assert.equal((await fim()).resultado, 'Processamento cancelado.');
+  assert.match((await api('cancelarVideo')).mensagem, /Nenhum vídeo/);
+  await api('baixarVideo', { link:REEL });
+  falhar(new Error('python.exe: No module named yt_dlp'));
+  assert.match((await fim()).resultado, /INSTALAR DOWNLOAD E TRANSCRICAO/);
+});
+
+test('vídeo: a tela do celular mostra o texto, salva o arquivo e tenta a transcrição de novo', async t => {
+  let vezes = 0;
+  const { porta } = await comVideo(t, ({ pronto }) => ({ cancelar:() => false,
+    iniciar:async () => ({ ...pronto, transcricao:'', erroTranscricao:'Modelo indisponível.' }),
+    tentarTranscricao:async () => { if (!vezes++) throw new Error('Modelo indisponível.'); return { transcricao:'Olá, João.' }; } }));
+  const navegador = await chromium.launch({ channel:'msedge', headless:true }); t.after(() => navegador.close());
+  const pagina = await navegador.newPage({ viewport:{ width:360, height:740 }, acceptDownloads:true });
+  await pagina.goto(`http://127.0.0.1:${porta}/`);
+  await pagina.locator('#usuario').fill('redacao'); await pagina.locator('#senha').fill(SENHA); await pagina.keyboard.press('Enter');
+  await pagina.locator('[data-ir=video]').click();
+  await pagina.locator('#v-link').fill(REEL);
+  await pagina.locator('#v-baixar').click();
+  await pagina.locator('#v-repetir').click();
+  await conferirAte(() => vezes === 1);
+  await pagina.locator('#v-repetir').click();
+  await pagina.locator('#v-transcricao').waitFor();
+  assert.equal(await pagina.locator('#v-transcricao').inputValue(), 'Olá, João.');
+  assert.equal(await pagina.locator('#v-repetir').isVisible(), false);
+  // A consulta que se repete a cada 2 segundos não apaga a correção.
+  await pagina.locator('#v-transcricao').fill('Texto corrigido.');
+  await pagina.evaluate(() => acompanhar());
+  assert.equal(await pagina.locator('#v-transcricao').inputValue(), 'Texto corrigido.');
+  const salvar = async botao => { const espera = pagina.waitForEvent('download'); await pagina.locator(botao).click(); return espera; };
+  const video = await salvar('#v-salvar');
+  assert.equal(video.suggestedFilename(), 'Instagram_ABC_123.mp4');
+  assert.equal((await fs.stat(await video.path())).size, 200000);
+  assert.equal(await fs.readFile(await (await salvar('#v-txt')).path(), 'utf8'), 'Texto corrigido.');
+  assert.ok(await pagina.evaluate(() => document.documentElement.scrollWidth <= innerWidth &&
+    [...document.querySelectorAll('nav button')].every(b => b.scrollWidth <= b.clientWidth + 1)), 'a tela cabe no celular');
+  if (process.env.FOTO_TELA) await pagina.screenshot({ path:process.env.FOTO_TELA });
+});
+
+test('vídeo: a pasta do computador é trocada pelo celular e fica nas preferências', async t => {
+  const casa = await fs.mkdtemp(path.join(os.tmpdir(), 'autoxs-pastas-'));
+  t.after(() => fs.rm(casa, { recursive:true, force:true }));
+  const downloads = path.join(casa, 'Downloads');
+  await fs.mkdir(path.join(downloads, 'Reels'), { recursive:true });
+  await fs.mkdir(path.join(downloads, '.oculta'));
+  await fs.writeFile(path.join(downloads, 'documento.txt'), 'x');
+  const preferencias = criarPreferenciasAutoXS({ arquivo:path.join(casa, 'preferencias.json') });
+  await preferencias.salvar({ tema:'claro', pastaFotos:casa });
+  const { porta } = await ligado(t, { pastasVideos:criarPastasVideos({ preferencias, casa, downloads:async () => downloads }) });
+  assert.equal((await pedir(porta, '/api/abrirPastas', {})).status, 401);
+  const navegador = await chromium.launch({ channel:'msedge', headless:true }); t.after(() => navegador.close());
+  const pagina = await navegador.newPage({ viewport:{ width:360, height:740 } });
+  await pagina.goto(`http://127.0.0.1:${porta}/`);
+  await pagina.locator('#usuario').fill('redacao'); await pagina.locator('#senha').fill(SENHA); await pagina.keyboard.press('Enter');
+  await pagina.locator('[data-ir=video]').click();
+  await pagina.waitForFunction(pasta => document.querySelector('#v-pasta').textContent === pasta, downloads);
+  await pagina.locator('#v-trocar').click();
+  await pagina.locator('#v-lista').getByText('Downloads').click();
+  await pagina.waitForFunction(pasta => document.querySelector('#v-caminho').textContent === pasta, downloads);
+  assert.deepEqual(await pagina.locator('#v-lista button').allTextContents(), ['📁 Reels']);
+  if (process.env.FOTO_PASTAS) await pagina.screenshot({ path:process.env.FOTO_PASTAS });
+  pagina.once('dialog', dialogo => dialogo.accept('Vídeos do site'));
+  await pagina.locator('#v-nova').click();
+  const nova = path.join(downloads, 'Vídeos do site');
+  await pagina.waitForFunction(pasta => document.querySelector('#v-caminho').textContent === pasta, nova);
+  await pagina.locator('#v-usar').click();
+  await pagina.waitForFunction(pasta => document.querySelector('#v-pasta').textContent === pasta, nova);
+  assert.deepEqual([(await preferencias.ler()).pastaVideos, (await preferencias.ler()).tema], [nova, 'claro']);
+  assert.deepEqual(await fs.readdir(nova), []);
+  const auth = { 'X-AutoXS':(await login(porta)).token };
+  for (const caminho of ['relativa', path.join(casa, 'nao-existe')])
+    assert.equal((await pedir(porta, '/api/salvarPastaVideos', { caminho }, auth)).ok, false);
+  assert.match((await pedir(porta, '/api/criarPastaVideos', { dentro:downloads, nome:'../fora' }, auth)).mensagem, /nome de pasta/);
+  assert.equal((await preferencias.ler()).pastaVideos, nova);
+});
+
+test('vídeo: endereço de rede não é aceito como pasta', async () => {
+  const pastas = criarPastasVideos({ windows:true, preferencias:{} });
+  await assert.rejects(pastas.listar('\\\\servidor\\pasta'), /pasta da lista/);
+  await assert.rejects(pastas.listar('//servidor/pasta'), /pasta da lista/);
 });

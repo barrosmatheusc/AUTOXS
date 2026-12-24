@@ -339,7 +339,14 @@ async function criarPainelManual(context, atualizar, enviarAoSite, janelaAdicao 
           processadorVideosAtivo = processadorVideos;
           await pagina.exposeFunction('operacaoGeradorVideos', async pedido => {
             if (pedido?.acao === 'cancelar') return { cancelado: processadorVideos.cancelar() };
-            if (pedido?.acao === 'processar') return processadorVideos.iniciar(pedido.url);
+            if (pedido?.acao === 'processar') {
+              // A pasta pode ter sido trocada pelo celular com esta janela aberta.
+              if (processadorVideos.definirPastaDestino) {
+                const pasta = await processadorVideos.definirPastaDestino((await preferencias.ler()).pastaVideos);
+                await pagina.evaluate(valor => window.atualizarPastaVideos?.(valor), pasta);
+              }
+              return processadorVideos.iniciar(pedido.url);
+            }
             if (pedido?.acao === 'transcrever') return processadorVideos.tentarTranscricao(pedido.url);
             if (pedido?.acao === 'obterPastaDestino') return {pasta:await processadorVideos.obterPastaDestino()};
             if (pedido?.acao === 'escolherPastaDestino') return processadorVideos.escolherPastaDestino();

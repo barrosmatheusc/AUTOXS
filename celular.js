@@ -2,9 +2,10 @@
 // O servidor só existe depois que o operador liga o controle no painel.
 const http = require('node:http');
 const fs = require('node:fs/promises');
+const { createReadStream } = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { randomUUID } = require('node:crypto');
+const { randomUUID, randomBytes } = require('node:crypto');
 const { criarAcesso, criarCredencial } = require('./celular-acesso');
 const { criarPendentes, mensagemSimples } = require('./celular-pendentes');
 const { buscarFotos } = require('./celular-fotos');
@@ -13,9 +14,12 @@ const { assinaturaValida } = require('./foto-local');
 const { localizarClaude, escolherComClaude } = require('./escolha-claude');
 const { buscarInformacoesNaListagem } = require('./links-manuais');
 const { montarTextoCompartilhamento } = require('./compartilhar-materias');
+const { validarUrlInstagram } = require('./gerador-videos-processamento');
+const { criarPastasVideos } = require('./pastas-videos');
 
 const PORTA = 8765;
 const LIMITE_CORPO = 16 * 1024 * 1024;
+const VALIDADE_VIDEO = 10 * 60 * 1000;
 
 // Wi-Fi e cabo primeiro; adaptadores virtuais não alcançam o celular.
 function enderecosDaRede(interfaces = os.networkInterfaces()) {
@@ -59,7 +63,9 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
   // No PC na nuvem a porta não pode ficar aberta para a internet.
   soTailscale = process.env.AUTOXS_CELULAR_SO_TAILSCALE === '1', redes = enderecosDaRede,
   esperaRede = 10000, abas = () => [], lerSituacao, enviarPagina, origens, seletorFotos = null,
-  escolher = escolherComClaude, claudeInstalado = () => Boolean(localizarClaude()), registrarClaude }) {
+  escolher = escolherComClaude, claudeInstalado = () => Boolean(localizarClaude()), registrarClaude,
+  // Devolve um processador de vídeos novo, que avisa o andamento pela função recebida.
+  criarVideos = null, pastasVideos = criarPastasVideos() }) {
   let repeticao = null;
   let servidores = [];
   let portaAtiva = porta;
@@ -69,7 +75,13 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
   // Enquanto o lote roda, as abas são dele.
   const livre = () => { if (tarefas.atualizar?.ocupada) throw new Error('Aguarde o Atualizar terminar.'); };
   // Atualizar e Preencher seguem em trilhas separadas, como no painel.
-  const tarefas = { atualizar:null, preencher:null };
+  const tarefas = { atualizar:null, preencher:null, video:null };
+  // Último vídeo pedido pelo celular. O caminho nunca sai do computador.
+  let video = null;
+  let processadorVideo = null;
+  // O navegador baixa por um endereço comum, sem o cabeçalho da sessão: cada
+  // endereço é sorteado, vale 10 minutos e só entrega aquele vídeo.
+  const passesVideo = new Map();
 
   async function carregar() {
     if (dados) return dados;
@@ -90,6 +102,27 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
     void Promise.resolve().then(() => executar(progresso)).then(
       texto => Object.assign(tarefa, { ocupada:false, ok:true, resultado:texto }),
       erro => Object.assign(tarefa, { ocupada:false, ok:false, resultado:erro.message || 'Não foi possível concluir.' }));
+  }
+
+  // Download e transcrição usam programas instalados à parte no computador.
+  const erroDeVideo = mensagem => /No module named|Não foi possível iniciar/i.test(mensagem)
+    ? 'Falta instalar: no computador, abra "INSTALAR DOWNLOAD E TRANSCRICAO".' : mensagem;
+
+  function iniciarVideo(link, rotulo, trabalhar) {
+    if (!criarVideos) throw new Error('Reinicie o AutoXS para baixar vídeos por aqui.');
+    iniciarTarefa('video', rotulo, async progresso => {
+      const tarefa = tarefas.video;
+      try {
+        processadorVideo = await criarVideos(texto => { void progresso(texto); });
+        const novo = await trabalhar(processadorVideo);
+        const erro = novo.erroTranscricao ? erroDeVideo(novo.erroTranscricao) : '';
+        video = { ...novo, link, erro };
+        tarefa.videoId = randomUUID();
+        return erro ? 'Vídeo baixado, mas a transcrição falhou.'
+          : novo.transcricao ? 'Vídeo e transcrição prontos.' : 'Vídeo baixado. Não há fala para transcrever.';
+      } catch (erro) { throw new Error(erroDeVideo(erro.message)); }
+      finally { processadorVideo = null; }
+    });
   }
 
   const acoes = {
@@ -174,6 +207,44 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
       return { texto:montarTextoCompartilhamento(materia),
         aviso:materia.chapeu ? '' : 'Não achei o chapéu desta matéria nas últimas páginas do site; o texto vai sem ele.' };
     },
+    async baixarVideo({ link }) {
+      const { url } = validarUrlInstagram(String(link || '').match(/https?:\/\/\S+/i)?.[0] || 'https://' + String(link || '').trim());
+      iniciarVideo(url, 'Baixar e transcrever vídeo', async processador => {
+        const { caminho, arquivo:nome, transcricao, erroTranscricao } = await processador.iniciar(url);
+        return { caminho, nome, transcricao, erroTranscricao };
+      });
+      return {};
+    },
+    async repetirTranscricao() {
+      if (!video) throw new Error('Baixe o vídeo outra vez.');
+      const { link, caminho, nome } = video;
+      iniciarVideo(link, 'Transcrever de novo', async processador => {
+        try { return { caminho, nome, transcricao:(await processador.tentarTranscricao(link)).transcricao }; }
+        // Falhou ou foi cancelada: o vídeo continua disponível para o celular.
+        catch (erro) { return { caminho, nome, transcricao:'', erroTranscricao:erro.message }; }
+      });
+      return {};
+    },
+    async pastaVideos() { return pastasVideos.atual(); },
+    async abrirPastas({ caminho }) { return pastasVideos.listar(caminho); },
+    async salvarPastaVideos({ caminho }) { return pastasVideos.salvar(caminho); },
+    async criarPastaVideos({ dentro, nome }) { return pastasVideos.criar(dentro, nome); },
+    async cancelarVideo() {
+      if (!processadorVideo?.cancelar()) throw new Error('Nenhum vídeo em andamento.');
+      return {};
+    },
+    async video() {
+      if (!video) throw new Error('Baixe o vídeo outra vez.');
+      return { nome:video.nome, transcricao:video.transcricao || '', erro:video.erro };
+    },
+    async enderecoVideo() {
+      const tamanho = video && (await fs.stat(video.caminho).catch(() => null))?.size;
+      if (!tamanho) throw new Error('O vídeo não está mais na pasta do computador. Baixe outra vez.');
+      for (const [passe, { ate }] of passesVideo) if (ate < Date.now()) passesVideo.delete(passe);
+      const passe = randomBytes(32).toString('hex');
+      passesVideo.set(passe, { caminho:video.caminho, nome:video.nome, tamanho, ate:Date.now() + VALIDADE_VIDEO });
+      return { endereco:'/video/' + passe };
+    },
     async reiniciar() {
       // Responde antes de fechar tudo.
       setTimeout(reiniciar, 500);
@@ -204,6 +275,21 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
       res.writeHead(200, { 'Content-Type':'text/html; charset=utf-8', 'Cache-Control':'no-store',
         'X-Content-Type-Options':'nosniff', 'X-Frame-Options':'DENY' });
       return res.end(html);
+    }
+    if (req.method === 'GET' && req.url.startsWith('/video/')) {
+      const passe = passesVideo.get(req.url.slice(7));
+      if (!passe || passe.ate < Date.now())
+        return responder(res, 404, { ok:false, mensagem:'Este endereço venceu. Volte ao AutoXS e toque em Salvar vídeo.' });
+      const arquivo = createReadStream(passe.caminho);
+      arquivo.once('error', () => { if (res.headersSent) res.destroy(); else responder(res, 404, { ok:false, mensagem:'O vídeo não está mais no computador.' }); });
+      arquivo.once('open', () => {
+        res.writeHead(200, { 'Content-Type':'video/mp4', 'Content-Length':passe.tamanho, 'Cache-Control':'no-store',
+          'X-Content-Type-Options':'nosniff', 'Content-Disposition':`attachment; filename="${passe.nome}"` });
+        arquivo.pipe(res);
+      });
+      // Download interrompido no celular não deixa o arquivo aberto.
+      res.once('close', () => arquivo.destroy());
+      return;
     }
     const nome = req.url.startsWith('/api/') ? req.url.slice(5) : '';
     if (req.method !== 'POST' || !(nome === 'entrar' || Object.hasOwn(acoes, nome)) ||
@@ -275,6 +361,8 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
 
   async function encerrar() {
     clearTimeout(repeticao);
+    passesVideo.clear();
+    processadorVideo?.cancelar();
     const atuais = servidores;
     servidores = [];
     await Promise.all(atuais.map(item => {
@@ -299,6 +387,7 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
       await carregar();
       dados.credencial = await criarCredencial(usuario, senha);
       dados.sessoes = [];
+      passesVideo.clear();
       await salvar();
       return situacao();
     },
