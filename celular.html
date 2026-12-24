@@ -38,6 +38,7 @@ h2 { font-size: 18px; margin: 14px 0 8px; }
 #m-pronta .pendente { margin-bottom: 14px; }
 /* Sempre à vista, mesmo com a redação comprida. */
 #r-enviar { position: sticky; bottom: calc(72px + env(safe-area-inset-bottom)); }
+#r-sem-foto { background: #38270f; border: 1px solid #ffb86b; color: #ffe0a1; border-radius: 10px; padding: 12px; margin: 0 0 12px; }
 #r-foto { display: block; width: 100%; border-radius: 10px; margin-bottom: 12px; }
 #r-dados-foto { margin: -4px 0 14px; padding-bottom: 12px; border-bottom: 1px solid #35473e; color: #c9ded1; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 #r-dados-foto div[data-falta] { color: #ffe0a1; }
@@ -201,6 +202,7 @@ section:has(#p-materia:not([hidden])) #p-sozinho { display: none; }
       </form>
 
       <div data-passo="resumo" class="cartao">
+        <p id="r-sem-foto" role="alert" hidden>⚠️ Não consegui mostrar a foto desta matéria. Confira no computador antes de enviar.</p>
         <img id="r-foto" alt="Foto da matéria">
         <p id="r-claude" class="dica" hidden></p>
         <div id="r-dados-foto"></div>
@@ -644,7 +646,7 @@ function linhaPendente(item) {
   const pronta = situacaoDe(item) === 'pronta';
   const porVer = grupoDe(item) === 'conferir';
   falta.textContent = pronta ? (item.falha ? '⚠️ ' + item.falha : porVer ? 'Foto escolhida pelo Claude. Toque para conferir ›' : 'Toque para revisar ›') : item.andamento ? '⏳ ' + item.andamento + '…' : item.conferindo ? '⏳ Conferindo…'
-    : [item.falha && '⚠️ ' + item.falha, item.faltaFoto && (item.esperaClaude ? 'O Claude vai escolher a foto' : 'Falta foto'), item.faltaChapeu && 'Falta chapéu', item.aviso,
+    : [item.falha && '⚠️ ' + item.falha, item.faltaFoto && (item.esperaClaude ? 'O Claude vai escolher a foto' : item.fotoIncerta ? '⚠️ Não deu para confirmar a foto' : '⚠️ Sem foto'), item.faltaChapeu && 'Falta chapéu', item.aviso,
       item.id === null && 'A aba foi fechada no computador'].filter(Boolean).join(' · ');
   botao.classList.toggle('pronta', pronta);
   botao.append(falta);
@@ -739,7 +741,7 @@ function mostrarResumo() {
   $('#r-claude').textContent = claude ? `Foto escolhida pelo Claude${claude.ilustrativa ? ' (ilustrativa)' : ''}: ${claude.motivo}` : '';
   if (claude && dados.foto) pedir('fotoVista', { id:atual }).catch(() => {});
   $('#r-foto').src = dados.foto ? 'data:image/jpeg;base64,' + dados.foto : '';
-  $('#r-foto').hidden = !dados.foto;
+  $('#r-foto').hidden = !dados.foto; $('#r-sem-foto').hidden = Boolean(dados.foto);
   const linhas = dados.dadosFoto
     ? [['Legenda', dados.dadosFoto.legenda, 'sem legenda'], ['Crédito', dados.dadosFoto.credito, 'sem crédito']]
     : [['Legenda e crédito', '', 'não consegui ler; confira no computador']];

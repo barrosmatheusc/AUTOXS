@@ -126,6 +126,7 @@ function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS, es
     const arte = lida.conferenciaFoto?.revisar === true;
     const escolha = await escolhaAtual(aba);
     return { faltaFoto:lida.temImagem !== true || arte, faltaChapeu:!lida.temChapeu,
+      ...(lida.temImagem == null ? { fotoIncerta:true } : {}),
       ...(escolha ? { claude:{ ilustrativa:escolha.ilustrativa, motivo:escolha.motivo, vista:escolha.vista } } : {}),
       aviso:[incompletas.has(aba) ? 'O preenchimento não terminou. Confira a matéria no computador.' : '',
         lida.conferenciaCategoria?.revisar ? lida.conferenciaCategoria.mensagem : '',

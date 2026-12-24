@@ -698,7 +698,10 @@ async function enviarMateria(aba, mostrarAviso = true, informarPendencia = () =>
   const enviar = formulario.getByRole('button', { name: /^[^\p{L}\p{N}]*(?:enviar|salvar|atualizar)(?:\s+mat[eé]ria)?[^\p{L}\p{N}]*$/iu }).filter({ visible: true });
   if (await enviar.count() !== 1) throw new Error('Botão Enviar/Salvar/Atualizar ausente ou ambíguo no formulário da matéria.');
   // Última proteção antes do envio real: exige chapéu e foto, sem popup para foto ausente.
-  if (!await validarChapeuEFotoAntesDoEnvio(aba, mostrarAviso)) return false;
+  if (!await validarChapeuEFotoAntesDoEnvio(aba, mostrarAviso)) {
+    if ((await campo.inputValue()).trim()) informarPendencia('A matéria está sem foto de destaque, ou não deu para confirmar a foto. Ela não foi enviada.');
+    return false;
+  }
   if (!await enviar.isEnabled()) return false;
   if (!await formulario.evaluate(form => form.checkValidity())) return false;
   const categoriaAntesEnvio = await lerConferenciaCategoria(aba, (await campo.inputValue()).trim());
@@ -1687,80 +1690,32 @@ module.exports = { lerFotoEscolhida, registrarEscolhaDeFoto, diagnosticarImagemD
       const fimY =
         boxGaleria.y;
 
-      const imagens =
-        aba.locator('img');
+      const lidas = await aba.locator('img').evaluateAll((imagens, { inicioY, fimY }) => {
+        const aparece = el => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+        // Cartão do destaque: o único com o lápis de editar a imagem.
+        const lapis = [...document.querySelectorAll('form .card button[data-type="image"]')].filter(aparece);
+        const cartao = lapis.length === 1 ? lapis[0].closest('.card') : null;
+        return imagens.filter(img => {
+          // Foto do texto, do banco aberto ou de um aviso não é a de destaque,
+          // mesmo aparecendo na tela na mesma altura.
+          if (img.closest('.rx-editor, [contenteditable="true"], .modal, [role="dialog"], dialog, [id^="autoxs-"]') || !aparece(img)) return false;
+          const box = img.getBoundingClientRect();
+          return box.y > inicioY && box.y < fimY && box.width >= 80 && box.height >= 50;
+        }).map(img => ({ completa:img.complete, largura:img.naturalWidth, src:img.currentSrc || img.src || '',
+          fora:Boolean(cartao && !cartao.contains(img)) }));
+      }, { inicioY, fimY });
 
-      const totalImagens =
-        await imagens.count();
-
-      let imagensDestaque = 0;
-      let fonteDestaque = '';
-
-      for (
-        let i = 0;
-        i < totalImagens;
-        i++
-      ) {
-
-        const imagem =
-          imagens.nth(i);
-
-        try {
-
-          if (
-            !(await imagem.isVisible())
-          ) {
-            continue;
-          }
-
-          const box =
-            await imagem
-              .boundingBox();
-
-          if (!box) {
-            continue;
-          }
-
-          const dentroDaArea =
-            box.y > inicioY &&
-            box.y < fimY;
-
-          const tamanhoReal =
-            box.width >= 80 &&
-            box.height >= 50;
-
-          if (
-            dentroDaArea &&
-            tamanhoReal
-          ) {
-
-            const carregamento = await imagem.evaluate(img => ({
-              completa: img.complete,
-              largura: img.naturalWidth,
-              src: img.currentSrc || img.src || ''
-            }));
-            if (!carregamento.completa || carregamento.largura === 0) {
-              return { temImagem: null, quantidade: 0 };
-            }
-            if (/(?:placeholder|no[-_]?image|sem[-_]?imagem|default[-_]?image)/i.test(carregamento.src)) continue;
-            imagensDestaque++;
-            // O endereco da primeira foto aceita alimenta a conferencia da arte da Sputnik.
-            if (!fonteDestaque) fonteDestaque = carregamento.src;
-          }
-
-        } catch {}
-      }
+      const noDestaque = lidas.filter(img => !img.fora);
+      if (noDestaque.some(img => !img.completa || img.largura === 0)) return { temImagem: null, quantidade: 0 };
+      const validas = noDestaque.filter(img => !/(?:placeholder|no[-_]?image|sem[-_]?imagem|default[-_]?image)/i.test(img.src));
+      // Há imagem por perto, mas fora do cartão: não dá para afirmar nada.
+      if (!validas.length && lidas.some(img => img.fora)) return { temImagem: null, quantidade: 0 };
 
       return {
-
-        temImagem:
-          imagensDestaque > 0,
-
-        quantidade:
-          imagensDestaque,
-
-        fonte:
-          fonteDestaque
+        temImagem: validas.length > 0,
+        quantidade: validas.length,
+        // O endereco da primeira foto aceita alimenta a conferencia da arte da Sputnik.
+        fonte: validas[0]?.src || ''
       };
 
     } catch {
