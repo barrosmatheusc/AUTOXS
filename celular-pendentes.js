@@ -456,6 +456,20 @@ function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS, es
     async pausarClaude() { pausadoClaude = true; await rodandoClaude; },
     retomarClaude() { pausadoClaude = false; andarClaude(); },
     avisoClaude:() => avisoClaude,
+    // Volta quando o Claude não tem mais nada a fazer.
+    async esperarClaude() {
+      while (rodandoClaude || (esperaClaude.length && !pausadoClaude)) { await rodandoClaude; await new Promise(pronto => setTimeout(pronto, 50)); }
+    },
+    async contarParaRevisar() {
+      const conta = { prontas:0, incompletas:0 };
+      for (const aba of abas().filter(permitida)) {
+        const id = idDe(aba), titulo = await lerTituloRapido(aba);
+        if (!titulo || enviadas.get(id) === titulo || preenchendo.has(id)) continue;
+        const estado = await noPrazo(situacao(aba).catch(() => null), ESPERA_CONFERENCIA, null);
+        if (!estado || falta(estado) || estado.aviso) conta.incompletas++; else conta.prontas++;
+      }
+      return conta;
+    },
     // Motivo de o Claude nem começar, para não parecer que ele está trabalhando.
     avisarClaude(texto) { avisoClaude = texto; revisao++; contarClaude({ total:0, feitas:0, achadas:0, atual:'' }); },
     fotoNoComputador,

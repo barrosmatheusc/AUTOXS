@@ -58,6 +58,7 @@ section:has(#p-materia:not([hidden])) #p-sozinho { display: none; }
 #p-claude:empty { display: none; }
 #p-claude { color: #ffe0a1; }
 #palavras-limpar { margin: 0 0 12px; padding: 10px; font-size: 14px; }
+#avisos-passos ol { margin: 12px 0 0; padding-left: 20px; } #avisos-passos li { margin-bottom: 8px; } #avisos-passos a { color: #a2edc5; }
 .dica { margin: 0 0 8px; color: #8fa99b; font-size: 13px; }
 .palavras { margin-bottom: 12px; line-height: 2.5; overflow-wrap: anywhere; }
 .palavras:empty { display: none; }
@@ -101,6 +102,19 @@ section:has(#p-materia:not([hidden])) #p-sozinho { display: none; }
       <div class="dupla"><button data-pagina="1">Página 1</button><button data-pagina="2">Página 2</button></div>
       <label class="opcao"><input type="checkbox" id="claude-fotos"> O Claude escolhe as fotos que faltarem</label>
       <p class="dica" id="claude-estado"></p>
+    </div>
+    <div class="cartao">
+      <label class="opcao" style="margin-top:0"><input type="checkbox" id="avisos"> Me avisar quando for hora de revisar</label>
+      <p class="dica">A notificação chega depois do Atualizar e das fotos do Claude, mesmo com esta página fechada.</p>
+      <div id="avisos-passos" hidden>
+        <ol class="tarefa">
+          <li>Instale o aplicativo gratuito <a href="https://apps.apple.com/us/app/ntfy/id1625396347" target="_blank" rel="noopener">ntfy</a> e permita as notificações.</li>
+          <li>Copie o canal e, no ntfy, toque em <strong>+</strong> e cole. Não mostre o canal a ninguém.</li>
+          <li>Volte aqui e mande um aviso de teste.</li>
+        </ol>
+        <button class="sec" type="button" id="avisos-copiar">Copiar canal</button>
+        <button type="button" id="avisos-testar">Mandar aviso de teste</button>
+      </div>
     </div>
     <button class="sec" id="reiniciar">Reiniciar o AutoXS</button>
   </section>
@@ -288,9 +302,10 @@ async function agir(botao, tarefa) {
 async function acompanhar() {
   if ($('#app').hidden || document.hidden || reiniciando) return;
   try {
-    const { tarefas, fila, claude, envioSozinho, ...resto } = await pedir('estado');
+    const { tarefas, fila, claude, envioSozinho, avisos, ...resto } = await pedir('estado');
     computador = resto.computador || ''; if (!reiniciando) mostrarConexao(true);
     if (!$('#envio-sozinho').disabled) $('#envio-sozinho').checked = envioSozinho;
+    if (!$('#avisos').disabled) mostrarAvisos(avisos);
     if (!$('#claude-fotos').disabled) $('#claude-fotos').checked = claude.ligado;
     $('#claude-estado').textContent = claude.instalado ? 'Você confere cada foto antes de enviar.' : 'Falta ligar: no computador, abra "LIGAR CLAUDE NAS FOTOS".';
     claudePronto = claude.instalado;
@@ -315,7 +330,7 @@ $('#entrada').onsubmit = e => {
     token = (await pedir('entrar', { usuario:$('#usuario').value, senha:$('#senha').value })).token;
     $('#senha').value = '';
     localStorage.setItem('autoxs-token', token);
-    mostrar(true); acompanhar();
+    mostrar(true); acompanhar(); abrirDoAviso();
   });
 };
 for (const botao of document.querySelectorAll('[data-ir]')) botao.onclick = () => {
@@ -835,6 +850,24 @@ $('#envio-sozinho').onchange = e => {
   if (caixa.checked && !confirm('Ligar o envio sozinho? Quando você completar a foto e o chapéu, a matéria será publicada sem perguntar de novo.')) { caixa.checked = false; return; }
   agir(caixa, () => pedir('envioSozinho', { ligado:caixa.checked }));
 };
+let canalAvisos = '';
+function mostrarAvisos({ ligado, canal } = {}) {
+  canalAvisos = canal || ''; $('#avisos').checked = ligado === true; $('#avisos-passos').hidden = !ligado;
+}
+$('#avisos').onchange = e => agir(e.target, async () => {
+  const ligado = e.target.checked;
+  try { mostrarAvisos({ ligado, ...await pedir('avisos', { ligado, endereco:location.origin }) }); }
+  catch (erro) { e.target.checked = !ligado; throw erro; }
+});
+$('#avisos-copiar').onclick = e => agir(e.target, async () => { await copiar(canalAvisos); avisar('Canal copiado. Cole no aplicativo ntfy.'); });
+$('#avisos-testar').onclick = e => agir(e.target, async () => { await pedir('testarAviso'); avisar('Aviso enviado. Ele deve chegar em alguns segundos.'); });
+// Veio da notificação: abre direto em Pendentes.
+function abrirDoAviso() {
+  if (location.hash !== '#pendentes' || $('#app').hidden) return;
+  history.replaceState(null, '', location.pathname);
+  document.querySelector('[data-ir=pendentes]').click();
+}
+addEventListener('hashchange', abrirDoAviso);
 $('#claude-fotos').onchange = e => agir(e.target, () => pedir('claudeFotos', { ligado:e.target.checked }));
 $('#fotos-enviar').onclick = () => $('#fotos-arquivo').click();
 $('#fotos-arquivo').onchange = () => {
@@ -903,6 +936,7 @@ if (sessionStorage.getItem('autoxs-reiniciado')) { sessionStorage.removeItem('au
 if (token) mostrarConexao(null);
 // Voltou para esta tela: o status antigo pode não valer mais.
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('#app').hidden && !reiniciando) { mostrarConexao(null); acompanhar(); } });
+abrirDoAviso();
 setInterval(acompanhar, 2000);
 acompanhar();
 </script>

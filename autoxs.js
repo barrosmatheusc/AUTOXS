@@ -1516,9 +1516,14 @@ async function executar() {
     return resumo;
   };
   const atualizarMaterias = exclusiva(async (progresso, ...opcoes) => {
+    controleCelular.comecouAtualizar();
     await controleCelular.fotosClaude.pausar();
-    try { return await executarAtualizacao(progresso, ...opcoes); }
-    finally { controleCelular.fotosClaude.retomar(); }
+    let resumo = null;
+    try { resumo = await executarAtualizacao(progresso, ...opcoes); return resumo; }
+    finally {
+      controleCelular.fotosClaude.retomar();
+      void controleCelular.avisarFimDoAtualizar(resumo).catch(erro => console.warn('[AUTOXS] Aviso no celular: ' + erro.message));
+    }
   });
   const controleCelular = criarControleCelular({ registrarClaude:criarRegistroClaude(), atualizar:atualizarMaterias, enviar:envioAoSite,
     compartilhamento, reiniciar:() => process.emit('autoxs:reiniciar'),

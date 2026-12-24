@@ -10,6 +10,7 @@ const { criarAcesso, criarCredencial } = require('./celular-acesso');
 const { legendaDoTitulo } = require('./legenda-ilustrativa');
 const { criarPendentes, mensagemSimples } = require('./celular-pendentes');
 const { buscarFotos } = require('./celular-fotos');
+const { criarCanal, notificar, montarAviso } = require('./aviso-celular');
 const { identificarMateria } = require('./identificar-materia');
 const { assinaturaValida } = require('./foto-local');
 const { localizarClaude, escolherComClaude } = require('./escolha-claude');
@@ -66,7 +67,7 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
   esperaRede = 10000, abas = () => [], lerSituacao, enviarPagina, origens, seletorFotos = null,
   escolher = escolherComClaude, claudeInstalado = () => Boolean(localizarClaude()), registrarClaude,
   // Devolve um processador de vídeos novo, que avisa o andamento pela função recebida.
-  criarVideos = null, pastasVideos = criarPastasVideos() }) {
+  criarVideos = null, pastasVideos = criarPastasVideos(), enviarAviso = notificar }) {
   let repeticao = null;
   let servidores = [];
   let portaAtiva = porta;
@@ -75,6 +76,7 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
   // Muda a cada abertura do AutoXS: é como o celular sabe que ele voltou.
   const execucao = randomUUID();
   let andamentoClaude = null, aoMudarClaude = null;
+  let rodadaAviso = 0;
   const pendentes = criarPendentes({ abas, lerSituacao, enviarPagina, origens, escolher, registrarClaude,
     envioSozinho:() => dados?.envioSozinho === true,
     aoMudarClaude:info => { andamentoClaude = info; aoMudarClaude?.(info); } });
@@ -137,7 +139,8 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
     async estado() {
       const nova = tarefas.preencher;
       if (nova?.materiaId && pendentes.foiEnviada(nova.materiaId)) Object.assign(nova, { enviada:true, resultado:'Enviada ao site.' });
-      return { execucao, computador:os.hostname(), tarefas, fila:pendentes.fila(), claude:situacaoClaude(), envioSozinho:dados.envioSozinho === true };
+      return { execucao, computador:os.hostname(), tarefas, fila:pendentes.fila(), claude:situacaoClaude(), envioSozinho:dados.envioSozinho === true,
+        avisos:{ ligado:dados.avisos?.ligado === true, canal:dados.avisos?.canal || '' } };
     },
     async atualizar({ pagina }) {
       if (pagina !== 1 && pagina !== 2) throw new Error('Escolha Página 1 ou Página 2.');
@@ -185,6 +188,19 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
     },
     async pendentes() { livre(); return { materias:await pendentes.pendentes(), avisoClaude:pendentes.avisoClaude() }; },
     async envioSozinho({ ligado }) { dados.envioSozinho = ligado === true; await salvar(); return {}; },
+    // O endereço é o da página aberta agora: tocar na notificação volta para ela.
+    async avisos({ ligado, endereco }) {
+      let link = '';
+      try { const url = new URL(endereco); if (/^https?:$/.test(url.protocol) && hostPermitido(url.host)) link = url.origin + '/#pendentes'; } catch { /* sem link */ }
+      dados.avisos = { canal:dados.avisos?.canal || criarCanal(), link:link || dados.avisos?.link || '', ligado:ligado === true };
+      await salvar();
+      return { canal:dados.avisos.canal };
+    },
+    async testarAviso() {
+      if (!dados.avisos?.ligado) throw new Error('Ligue o aviso primeiro.');
+      await enviarAviso({ ...dados.avisos, titulo:'AutoXS', texto:'Funcionou! É assim que vou avisar quando for sua hora de revisar.' }, { tentativas:1 });
+      return {};
+    },
     async claudeFotos({ ligado }) { dados.claudeFotos = ligado === true; await salvar(); return {}; },
     async pedirClaude(pedido) { livre(); return pendentes.pedirClaude(pedido); },
     async fotoVista(pedido) { livre(); return pendentes.fotoVista(pedido); },
@@ -429,6 +445,18 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
         pendentes.escolherComClaude(lista);
         return lista.length;
       }
+    },
+    // Chamado no fim de cada Atualizar, do computador ou do celular: espera o
+    // Claude terminar as fotos e só então avisa. Um novo Atualizar cancela o anterior.
+    comecouAtualizar() { rodadaAviso++; },
+    async avisarFimDoAtualizar(resumo) {
+      await carregar();
+      const minha = rodadaAviso;
+      if (!dados.avisos?.ligado || resumo?.interrompido) return;
+      await pendentes.esperarClaude();
+      const conta = await pendentes.contarParaRevisar();
+      if (minha !== rodadaAviso || !dados.avisos?.ligado) return;
+      await enviarAviso({ canal:dados.avisos.canal, link:dados.avisos.link, ...montarAviso(resumo, conta, Boolean(pendentes.avisoClaude())) });
     },
     retomar:() => retomar(),
     encerrar
