@@ -9,7 +9,12 @@
 * { box-sizing: border-box; }
 body { margin: 0 auto; max-width: 620px; padding: 16px 14px 90px; }
 [hidden] { display: none !important; }
-h1 { font-size: 20px; margin: 4px 0 14px; }
+h1 { font-size: 20px; margin: 0; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 4px 0 14px; }
+#conexao { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 12px; border: 1px solid #35473e; border-radius: 999px; background: #1b2824; font-size: 13px; color: #ffe0a1; }
+#conexao::before { content: ''; flex: none; width: 10px; height: 10px; border-radius: 50%; background: currentColor; }
+#conexao span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#conexao[data-estado="sim"] { color: #a2edc5; } #conexao[data-estado="nao"] { color: #ffbbb5; border-color: #8a4a45; }
 .cartao { background: #1b2824; border: 1px solid #35473e; border-radius: 16px; padding: 16px; margin-bottom: 14px; }
 label { display: block; font-size: 13px; color: #a9c4b5; margin: 12px 0 4px; }
 input, textarea, select { width: 100%; padding: 12px; font: 16px system-ui; color: #edf5f1; background: #13201a; border: 1px solid #4a6155; border-radius: 10px; }
@@ -72,7 +77,7 @@ section:has(#p-materia:not([hidden])) #p-sozinho { display: none; }
 </style>
 </head>
 <body>
-<h1>AutoXS</h1>
+<header><h1>AutoXS</h1><div id="conexao" role="status" hidden><span></span></div></header>
 <p id="aviso" role="status"></p>
 
 <form id="entrada" class="cartao">
@@ -249,12 +254,25 @@ let identificada = null;
 let reiniciando = false;
 const avisar = texto => { $('#aviso').textContent = texto || ''; };
 
+// Status da conexão, no alto da tela: true, false ou null enquanto confere.
+const SEM_CONTATO = 'Sem contato com o computador. Confira o AutoXS e o Wi-Fi.';
+let computador = '';
+function mostrarConexao(ligada, texto) {
+  const caixa = $('#conexao'), novo = texto || (ligada ? 'Conectado' + (computador ? ' · ' + computador : '') : ligada === false ? 'Sem conexão' : 'Conectando…');
+  caixa.hidden = false; caixa.dataset.estado = ligada ? 'sim' : ligada === false ? 'nao' : '';
+  if (caixa.firstChild.textContent !== novo) caixa.firstChild.textContent = novo;
+  if (ligada && $('#aviso').textContent === SEM_CONTATO) avisar('');
+}
+
 async function pedir(acao, corpo = {}) {
   let resposta;
   try {
     resposta = await fetch('/api/' + acao, { method:'POST',
-      headers:{ 'Content-Type':'application/json', 'X-AutoXS':token }, body:JSON.stringify(corpo) });
-  } catch { throw new Error('Sem contato com o computador. Confira o AutoXS e o Wi-Fi.'); }
+      headers:{ 'Content-Type':'application/json', 'X-AutoXS':token }, body:JSON.stringify(corpo),
+      // O estado responde na hora: demora longa é computador desligado ou sem rede.
+      ...(acao === 'estado' ? { signal:AbortSignal.timeout(8000) } : {}) });
+  } catch { if (!reiniciando) mostrarConexao(false); throw new Error(SEM_CONTATO); }
+  if (!reiniciando) mostrarConexao(true);
   const dados = await resposta.json();
   if (resposta.status === 401 && acao !== 'entrar') mostrar(false);
   if (!dados.ok) throw new Error(dados.mensagem);
@@ -270,7 +288,8 @@ async function agir(botao, tarefa) {
 async function acompanhar() {
   if ($('#app').hidden || document.hidden || reiniciando) return;
   try {
-    const { tarefas, fila, claude, envioSozinho } = await pedir('estado');
+    const { tarefas, fila, claude, envioSozinho, ...resto } = await pedir('estado');
+    computador = resto.computador || ''; if (!reiniciando) mostrarConexao(true);
     if (!$('#envio-sozinho').disabled) $('#envio-sozinho').checked = envioSozinho;
     if (!$('#claude-fotos').disabled) $('#claude-fotos').checked = claude.ligado;
     $('#claude-estado').textContent = claude.instalado ? 'Você confere cada foto antes de enviar.' : 'Falta ligar: no computador, abra "LIGAR CLAUDE NAS FOTOS".';
@@ -320,6 +339,7 @@ $('#reiniciar').onclick = e => {
 function esperarReinicio(anterior) {
   reiniciando = true;
   const inicio = Date.now();
+  mostrarConexao(null, 'Reiniciando…');
   $('#app').hidden = true; $('#reinicio').hidden = false; avisar('');
   const conferir = async () => {
     try {
@@ -880,6 +900,9 @@ $('#r-enviar').onclick = () => executar('Mandando para o computador…', async (
 
 mostrar(Boolean(token));
 if (sessionStorage.getItem('autoxs-reiniciado')) { sessionStorage.removeItem('autoxs-reiniciado'); avisar('✅ AutoXS reiniciado.'); }
+if (token) mostrarConexao(null);
+// Voltou para esta tela: o status antigo pode não valer mais.
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('#app').hidden && !reiniciando) { mostrarConexao(null); acompanhar(); } });
 setInterval(acompanhar, 2000);
 acompanhar();
 </script>

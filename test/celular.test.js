@@ -377,3 +377,23 @@ test('reiniciar: o celular espera o AutoXS voltar e recarrega a página sozinho,
   assert.equal(await pagina.locator('#app').isVisible(), true);
   assert.equal(await pagina.locator('#entrada').isVisible(), false);
 });
+
+test('conexão: o alto da tela mostra o computador, avisa quando cai e volta sozinho', async t => {
+  const { porta } = await ligado(t);
+  const navegador = await chromium.launch({ channel:'msedge', headless:true }); t.after(() => navegador.close());
+  const pagina = await navegador.newPage({ viewport:{ width:360, height:740 } });
+  await pagina.goto(`http://127.0.0.1:${porta}/`);
+  assert.equal(await pagina.locator('#conexao').isVisible(), false, 'antes de entrar não há o que mostrar');
+  await pagina.locator('#usuario').fill('redacao'); await pagina.locator('#senha').fill(SENHA); await pagina.keyboard.press('Enter');
+  const status = pagina.locator('#conexao');
+  await status.getByText('Conectado · ' + os.hostname()).waitFor();
+  if (process.env.FOTO_CONEXAO) await pagina.screenshot({ path:process.env.FOTO_CONEXAO + '-sim.png' });
+  await pagina.route('**/api/**', rota => rota.abort());
+  await status.getByText('Sem conexão').waitFor();
+  await pagina.getByText('Sem contato com o computador').waitFor();
+  if (process.env.FOTO_CONEXAO) await pagina.screenshot({ path:process.env.FOTO_CONEXAO + '-nao.png' });
+  await pagina.unroute('**/api/**');
+  await status.getByText('Conectado · ').waitFor();
+  assert.equal(await pagina.locator('#aviso').textContent(), '', 'o aviso antigo some quando a conexão volta');
+  assert.equal(await pagina.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+});

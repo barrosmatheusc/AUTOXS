@@ -137,7 +137,7 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
     async estado() {
       const nova = tarefas.preencher;
       if (nova?.materiaId && pendentes.foiEnviada(nova.materiaId)) Object.assign(nova, { enviada:true, resultado:'Enviada ao site.' });
-      return { execucao, tarefas, fila:pendentes.fila(), claude:situacaoClaude(), envioSozinho:dados.envioSozinho === true };
+      return { execucao, computador:os.hostname(), tarefas, fila:pendentes.fila(), claude:situacaoClaude(), envioSozinho:dados.envioSozinho === true };
     },
     async atualizar({ pagina }) {
       if (pagina !== 1 && pagina !== 2) throw new Error('Escolha Página 1 ou Página 2.');
