@@ -27,7 +27,7 @@ test('no computador, o botão põe a marca na legenda sem virar padrão da foto'
       <form style="padding:20px" onsubmit="window.enviou=true;return false"><input id="inp_title" value="Ifal abre vagas"><div style="margin-top:30px">Imagem Destaque</div></form>
       <button type="button">+</button><div class="card" style="width:240px;height:100px"><img alt=""><button type="button" id="editar">Editar</button></div><button type="button">+</button>
       <div class="modal" hidden><label>Legenda<input id="l"></label><label><input type="checkbox" id="p" checked>Tornar legenda e créditos padrão da imagem</label><button type="button" id="s">Salvar</button></div>
-      <script>const m=document.querySelector('.modal');document.querySelector('#editar').onclick=()=>m.hidden=false;
+      <script>const m=document.querySelector('.modal');document.querySelector('#editar').onclick=()=>{m.hidden=false;const l=document.querySelector('#l');l.value='';setTimeout(()=>{l.value=window.legenda;},300);};window.legenda='Fachada do Ifal';
       document.querySelector('#s').onclick=async()=>{await fetch('/images/save',{method:'POST',body:JSON.stringify([document.querySelector('#l').value,document.querySelector('#p').checked])});m.hidden=true;};</script>` });
     salvos.push(JSON.parse(rota.request().postData()));
     return rota.fulfill({ body:'{}' });
@@ -36,8 +36,12 @@ test('no computador, o botão põe a marca na legenda sem virar padrão da foto'
   await aba.goto('https://redacao.tribunaweb.com.br/news/edit/1');
   await instalarBotaoLegenda(aba);
   await aba.getByRole('button', { name:'Imagem ilustrativa' }).click();
-  await aba.getByText('título com (imagem ilustrativa)').waitFor();
-  assert.deepEqual(salvos, [['Ifal abre vagas (imagem ilustrativa)', false]]);
+  await aba.getByText('Legenda: Fachada do Ifal (imagem ilustrativa)').waitFor();
+  // Foto sem legenda usa o título.
+  await aba.evaluate(() => { window.legenda = ''; });
+  await aba.getByRole('button', { name:'Imagem ilustrativa' }).click();
+  await aba.getByText('Legenda: Ifal abre vagas (imagem ilustrativa)').waitFor();
+  assert.deepEqual(salvos, [['Fachada do Ifal (imagem ilustrativa)', false], ['Ifal abre vagas (imagem ilustrativa)', false]]);
   if (process.env.FOTO_BOTAO) await aba.screenshot({ path:process.env.FOTO_BOTAO });
   assert.equal(await aba.evaluate(() => Boolean(window.enviou)), false);
 });

@@ -1,4 +1,4 @@
-const { substituirTituloNaLegenda, definirLegendaCreditosPadrao } = require('./imagem-rj');
+const { substituirTituloNaLegenda, marcarLegendaIlustrativa, definirLegendaCreditosPadrao } = require('./imagem-rj');
 const preparadas = new WeakSet();
 
 async function instalarBotaoLegenda(aba) {
@@ -17,9 +17,8 @@ async function instalarBotaoLegenda(aba) {
         return { ok: true, mensagem: 'Título aplicado na legenda. Legenda e créditos definidos como padrão da imagem.' };
       }
       if (acao === 'ilustrativa') {
-        // Nunca vira padrão: a mesma foto pode ser do fato em outra matéria.
-        await substituirTituloNaLegenda(aba, false, true);
-        return { ok: true, mensagem: 'Legenda: título com (imagem ilustrativa). A opção de padrão ficou desmarcada.' };
+        const legenda = await marcarLegendaIlustrativa(aba);
+        return { ok: true, mensagem: 'Legenda: ' + legenda };
       }
       await substituirTituloNaLegenda(aba);
       return { ok: true, mensagem: 'Título aplicado na legenda. A opção de padrão ficou desmarcada.' };
@@ -72,7 +71,7 @@ async function instalarBotaoLegenda(aba) {
       padrao.style.cssText = 'cursor:pointer;border:1px solid #b7791f;border-radius:6px;padding:5px 8px;background:#ffe0a3;color:#4a2a00;font:600 12px Segoe UI;max-width:100%';
       const ilustrativa = document.createElement('button'); ilustrativa.type = 'button';
       ilustrativa.dataset.autoxsLegenda = 'true'; ilustrativa.textContent = 'Imagem ilustrativa';
-      ilustrativa.title = 'Usar o título na legenda, com (imagem ilustrativa) no fim';
+      ilustrativa.title = 'Acrescentar (imagem ilustrativa) no fim da legenda atual';
       ilustrativa.style.cssText = 'cursor:pointer;border:1px solid #4a6f9c;border-radius:6px;padding:5px 8px;background:#cfe3ff;color:#12305a;font:600 12px Segoe UI;max-width:100%';
       const aviso = document.createElement('span'); aviso.setAttribute('role', 'note');
       aviso.style.cssText = 'position:absolute;top:100%;left:0;margin-top:4px;width:280px;max-width:70vw;padding:8px;border-radius:6px;background:#183b29;color:#fff;font:12px/1.4 Segoe UI;overflow-wrap:anywhere;pointer-events:none';

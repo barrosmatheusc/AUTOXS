@@ -70,7 +70,7 @@ async function definirLegendaCreditosPadrao(aba) {
   return substituirTituloNaLegenda(aba, true);
 }
 
-async function substituirTituloNaLegenda(aba, definirPadrao = false, ilustrativa = false) {
+async function substituirTituloNaLegenda(aba, definirPadrao = false) {
   if (emAndamento.has(aba)) throw new Error('Aguarde a operação da imagem terminar.');
   emAndamento.add(aba);
   try {
@@ -78,10 +78,31 @@ async function substituirTituloNaLegenda(aba, definirPadrao = false, ilustrativa
     if (await campo.count() !== 1) throw new Error('Título da matéria não identificado.');
     const titulo = await campo.inputValue();
     if (!titulo.trim()) throw new Error('Preencha o título da matéria antes de copiar para a legenda.');
-    await preencherLegendaGerada(aba, legendaDoTitulo(titulo, ilustrativa), definirPadrao);
+    await preencherLegendaGerada(aba, titulo, definirPadrao);
   } finally {
     emAndamento.delete(aba);
   }
+}
+
+// Acrescenta a marca no fim da legenda que já está na foto; sem legenda, usa o título.
+async function marcarLegendaIlustrativa(aba) {
+  if (emAndamento.has(aba)) throw new Error('Aguarde a operação da imagem terminar.');
+  emAndamento.add(aba);
+  try {
+    const { modal, legenda } = await abrirEdicaoLegendaDestaque(aba);
+    // O site preenche a janela um pouco depois de abrir.
+    let atual = '';
+    for (let i = 0; i < 12 && !atual; i++) { if (i) await aba.waitForTimeout(250); atual = (await legenda.inputValue()).trim(); }
+    if (!atual) atual = (await aba.locator('input[name="title"], #inp_title').first().inputValue()).trim();
+    if (!atual) throw new Error('A foto está sem legenda e a matéria, sem título.');
+    const nova = legendaDoTitulo(atual, true);
+    await legenda.fill(nova);
+    await legenda.blur();
+    if (await legenda.inputValue() !== nova) throw new Error('O site não aceitou a legenda completa.');
+    // Nunca vira padrão: a mesma foto pode ser do fato em outra matéria.
+    await salvarLegenda(aba, modal, false);
+    return nova;
+  } finally { emAndamento.delete(aba); }
 }
 
 // Só pelo botão Gerar IA: nenhuma categoria gera imagem sozinha.
@@ -154,4 +175,4 @@ async function gerarImagemNanoBanana(aba, conferirFoto, log) {
   return protegida;
 }
 
-module.exports = { lerCategoriaAtual, gerarImagemPorSolicitacao, imagemEmGeracao, substituirTituloNaLegenda, definirLegendaCreditosPadrao };
+module.exports = { lerCategoriaAtual, gerarImagemPorSolicitacao, imagemEmGeracao, substituirTituloNaLegenda, marcarLegendaIlustrativa, definirLegendaCreditosPadrao };
