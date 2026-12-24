@@ -415,6 +415,10 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
       pausar:() => pendentes.pausarClaude(),
       retomar:() => pendentes.retomarClaude(),
       porConferir:aba => pendentes.fotoDoClaude(aba),
+      async escolhidaNoComputador(aba, foto) {
+        await carregar();
+        await pendentes.fotoNoComputador(aba, foto, { procurar:dados.claudeFotos !== false && claudeInstalado() });
+      },
       async escolher(lista) {
         await carregar();
         if (!lista.length || dados.claudeFotos === false) return 0;

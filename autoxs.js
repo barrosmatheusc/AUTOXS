@@ -23,6 +23,7 @@ const { lerCategoriaAtual, gerarImagemPorSolicitacao, imagemEmGeracao } = requir
 const { carregarIntegracaoLocal } = require('./integracao-local');
 const { criarControleCelular } = require('./celular');
 const { reiniciarAutoXS } = require('./reiniciar-autoxs');
+const { instalarFotoEscolhida } = require('./foto-escolhida');
 const { criarProcessadorVideos } = require('./gerador-videos-processamento');
 const { protegerContraQuedas, registrarErro } = require('./registro-erros');
 const { criarRegistroClaude } = require('./registro-claude');
@@ -948,7 +949,7 @@ async function prepararAbaMateria(aba, carregamentos, trazerParaFrente = true) {
   }
 }
 
-function acompanharFerramentasEditorais(context) {
+function acompanharFerramentasEditorais(context, aoEscolherFoto = () => {}) {
   const paginasObservadas = new WeakSet();
   const instalacoes = new WeakMap();
   function instalar(pagina) {
@@ -960,6 +961,7 @@ function acompanharFerramentasEditorais(context) {
       const ferramentas = [
         ['legendas', () => instalarBotaoLegenda(pagina)],
         ['fotos', () => acompanharFotosAdicao(pagina, () => abrirPesquisaImagem(pagina, '', { iniciarPesquisa: true }))],
+        ['foto igual', () => instalarFotoEscolhida(pagina, aoEscolherFoto)],
         ['chapéu', () => instalarSugestoesChapeuCMS(pagina)],
         ['proteção de envio', () => instalarProtecaoEnvioCMS(pagina)]
       ];
@@ -994,7 +996,9 @@ async function executar() {
   const context = await chromium.launchPersistentContext(path.join(__dirname, 'perfil-playwright'), {
     headless: false, viewport: null
   });
-  const instalarFerramentasEditorais = acompanharFerramentasEditorais(context);
+  // A mesma matéria do Sertão e do Agreste recebe a mesma foto.
+  const aoEscolherFoto = (aba, foto) => controleCelular.fotosClaude.escolhidaNoComputador(aba, foto);
+  const instalarFerramentasEditorais = acompanharFerramentasEditorais(context, aoEscolherFoto);
   const sessaoDiscreta = criarSessaoAtualizacaoDiscreta(chromium, path.join(__dirname, 'perfil-atualizacao-discreta'));
   const instaladoresDiscretos = new WeakMap();
   // Abas do modo discreto também aparecem na tela do celular.
@@ -1360,7 +1364,7 @@ async function executar() {
       contextoTrabalho = await sessaoDiscreta.obterContexto();
       contextosDiscretos.add(contextoTrabalho);
       if (!instaladoresDiscretos.has(contextoTrabalho)) {
-        instaladoresDiscretos.set(contextoTrabalho, acompanharFerramentasEditorais(contextoTrabalho));
+        instaladoresDiscretos.set(contextoTrabalho, acompanharFerramentasEditorais(contextoTrabalho, aoEscolherFoto));
       }
       paginaTrabalho = await sessaoDiscreta.obterListagem();
     } else {

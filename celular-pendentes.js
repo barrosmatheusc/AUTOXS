@@ -316,6 +316,23 @@ function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS, es
         esperaClaude.push({ aba, trocar:false, soRepetida:true });
     andarClaude();
   }
+  // Foto escolhida à mão no computador: as matérias abertas sem foto que podem
+  // ser a mesma, do outro jornal, passam pela conferência do Claude.
+  async function fotoNoComputador(aba, foto, { procurar }) {
+    const id = idDe(aba);
+    // A automação também clica na galeria; o que ela pôs já está anotado.
+    if (!permitida(aba) || ocupadas.has(aba) || naFila(id) || usadas.get(id)?.foto.id === foto.id) return;
+    escolhas.delete(aba); conferidas.delete(id); revisao++;
+    const resumo = { titulo:await lerTitulo(aba), redacao:await lerRedacao(aba) };
+    if (!resumo.titulo) return;
+    if (procurar) for (const outra of abas()) {
+      const outroId = permitida(outra) && idDe(outra);
+      if (!outroId || outra === aba || semSucesso.has(outroId) || ocupadas.has(outra) || naFila(outroId) || preenchendo.has(outroId) || await lerImageId(outra)) continue;
+      const lido = await lerResumo(outra).catch(() => null);
+      if (lido?.titulo) semSucesso.set(outroId, { aba:outra, resumo:lido });
+    }
+    lembrarFoto(id, resumo, foto, false);
+  }
   const falta = estado => estado.faltaFoto || estado.faltaChapeu;
   async function faltaAlgo(id) {
     const aba = abas().find(p => permitida(p) && idDe(p) === id);
@@ -344,16 +361,15 @@ function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS, es
       rotulo:'Claude escolhendo a foto', avisos:[], fim:0, claude:true };
     trabalhos.set(id, trabalho);
     registrarClaude(`começou: ${trabalho.titulo}`);
-    // A conferência das repetidas é rápida e silenciosa: só avisa se achar foto.
-    const avisar = async (estado, titulo, texto) => { if (!soRepetida || estado === 'pronta') await avisarNaAba(aba, { estado, titulo, texto }); };
+    const avisar = (estado, titulo, texto) => avisarNaAba(aba, { estado, titulo, texto });
     if (!soRepetida) contarClaude({ atual:trabalho.titulo });
-    await avisar('trabalhando', 'O Claude está escolhendo a foto…', 'Lendo a matéria');
+    await avisar('trabalhando', 'O Claude está escolhendo a foto…', soRepetida ? 'Conferindo se é a mesma matéria do outro jornal' : 'Lendo a matéria');
     try {
       await usar(id, async () => {
         // Sem certeza de que falta foto, não troca nada.
         const temImagem = (await lerSituacao(aba)).temImagem;
         if (!trocar && temImagem !== false) { await avisar(null); semSucesso.delete(id); registrarClaude('pulou: já tem foto ou não deu para confirmar'); return; }
-        const resumo = await lerResumo(aba);
+        const resumo = await lerResumo(aba), fotoAntes = await lerImageId(aba);
         // Quem pede outra foto não quer a mesma de novo.
         const outras = trocar && temImagem !== false ? [] : [...usadas].filter(([outra]) => outra !== id).map(([, usada]) => usada);
         const { foto, ilustrativa, motivo } = await escolher(resumo,
@@ -365,10 +381,15 @@ function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS, es
           }, { usadas:outras, soRepetida });
         registrarClaude(foto ? `escolheu ${foto.id} (${foto.nome}), ${ilustrativa ? 'ilustrativa' : 'direta'}: ${motivo}` : soRepetida ? 'não é repetida de matéria com foto' : `sem foto: ${motivo}`);
         if (!foto) {
-          await avisar('falta', 'O Claude não achou foto que sirva', `${motivo || 'Nada no banco combinou.'} Escolha uma foto você.`);
+          if (soRepetida) await avisar('falta', 'Esta matéria ainda está sem foto', 'Não é a mesma do outro jornal. Escolha uma foto você.');
+          else await avisar('falta', 'O Claude não achou foto que sirva', `${motivo || 'Nada no banco combinou.'} Escolha uma foto você.`);
           if (soRepetida) trabalho.avisos.push(...avisosAntes);
           else { trabalho.avisos.push(`O Claude não achou foto que sirva: ${motivo}`); if (temImagem === false) semSucesso.set(id, { aba, resumo }); }
           return;
+        }
+        // Enquanto o Claude pensava, a pessoa pode ter escolhido a foto desta.
+        if (!trocar && await lerImageId(aba) !== fotoAntes) {
+          await avisar(null); semSucesso.delete(id); registrarClaude('parou: a pessoa já escolheu a foto'); return;
         }
         await avisar('trabalhando', 'O Claude escolheu a foto', 'Colocando na matéria');
         const { aviso } = await escolherFoto(aba, { fotoId:foto.id, nome:foto.nome, ilustrativa, credito:creditos.get(await lerTitulo(aba)) });
@@ -437,6 +458,7 @@ function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS, es
     avisoClaude:() => avisoClaude,
     // Motivo de o Claude nem começar, para não parecer que ele está trabalhando.
     avisarClaude(texto) { avisoClaude = texto; revisao++; contarClaude({ total:0, feitas:0, achadas:0, atual:'' }); },
+    fotoNoComputador,
     fotoDoClaude:async aba => Boolean(await escolhaAtual(aba)),
     comecarPreenchimento(aba, titulo) {
       const id = idDe(aba);
