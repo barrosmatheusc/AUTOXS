@@ -140,6 +140,9 @@ test('o celular escolhe as fotos em sequência e o computador faz a fila sozinho
   for (const aba of abas) assert.deepEqual([await aba.locator('[name=image_id]').inputValue(), await aba.locator('#inp_hat').inputValue()], ['7', 'ECONOMIA']);
   await item('Primeira').click();
   await celular.locator('#r-enviar').click();
+  // Abre a próxima sozinho; dá para voltar à lista.
+  await celular.locator('#r-titulo').getByText('Segunda').waitFor({ timeout:15000 });
+  await celular.locator('#p-voltar').click();
   await item('Primeira').waitFor({ state:'detached', timeout:15000 });
   assert.equal(await item('Segunda').count(), 1);
   // A segunda sai direto da lista, sem abrir o resumo.
@@ -366,4 +369,41 @@ test('envio sozinho: começa desligado e, ligado no celular, publica depois da f
   await celular.locator('#p-lista').filter({ hasText:'Nenhuma matéria pendente' }).waitFor({ timeout:15000 });
   assert.equal(envios, 1);
   assert.match(perguntas[0], /publicada/);
+});
+
+test('revisão: depois de enviar, abre a próxima pronta e no fim volta para a lista', async t => {
+  const navegador = await chromium.launch({ channel:'msedge', headless:true }); t.after(() => navegador.close());
+  const contexto = await navegador.newContext();
+  const nomes = { 1:'Primeira', 2:'Sem chapéu', 3:'Terceira', 4:'Quarta' };
+  await contexto.route('http://manual.test/**', rota => { const n = rota.request().url().split('/').pop();
+    return rota.fulfill({ contentType:'text/html', body:paginaSemFoto(nomes[n]).replace('id="inp_hat" value=""', `id="inp_hat" value="${n === '2' ? '' : 'ECONOMIA'}"`).replace('name="image_id" value=""', 'name="image_id" value="7"') }); });
+  const abas = [];
+  for (const n of [1, 2, 3, 4]) { const aba = await contexto.newPage(); await aba.goto('http://manual.test/news/edit/' + n); abas.push(aba); }
+  const pasta = await fs.mkdtemp(path.join(os.tmpdir(), 'autoxs-proxima-')); t.after(() => fs.rm(pasta, { recursive:true, force:true }));
+  const envios = [];
+  const controle = criarControleCelular({ arquivo:path.join(pasta, 'c.json'), porta:0, endereco:'127.0.0.1', pastaFotos:pasta, soTailscale:false,
+    abas:() => abas, origens:['http://manual.test'], atualizar:async () => ({}), enviar:async () => ({}), compartilhamento:{}, reiniciar:() => {}, claudeInstalado:() => false,
+    enviarPagina:async aba => { envios.push(aba.url().split('/').pop()); await aba.close(); return true; },
+    lerSituacao:async p => ({ temChapeu:Boolean(await p.locator('#inp_hat').inputValue()), temImagem:true }) });
+  t.after(() => controle.encerrar());
+  await controle.definirAcesso({ usuario:'redacao', senha:'senha-de-teste-123' });
+  const porta = new URL((await controle.ligar()).enderecos[0].url).port;
+  const celular = await navegador.newPage({ viewport:{ width:360, height:740 } });
+  await celular.goto(`http://127.0.0.1:${porta}/`);
+  await celular.locator('#usuario').fill('redacao'); await celular.locator('#senha').fill('senha-de-teste-123'); await celular.keyboard.press('Enter');
+  await celular.locator('[data-ir=pendentes]').click();
+  await celular.getByText('Prontas para enviar (3)').waitFor({ timeout:15000 });
+  // Começa pela do meio: segue para a de baixo e depois volta à de cima, pulando a incompleta.
+  await celular.locator('#p-lista .pronta').filter({ hasText:'Terceira' }).click();
+  for (const [nome, seguinte] of [['Terceira', 'Quarta'], ['Quarta', 'Primeira']]) {
+    await celular.locator('#r-titulo').getByText(nome).waitFor();
+    await celular.locator('#r-enviar').click();
+    await celular.locator('#r-titulo').getByText(seguinte).waitFor({ timeout:15000 });
+    assert.match(await celular.locator('#p-estado').textContent(), seguinte === 'Quarta' ? /próxima de 2/ : /última/);
+  }
+  await celular.locator('#r-enviar').click();
+  await celular.locator('#p-lista .pendente').filter({ hasText:'Sem chapéu' }).waitFor({ timeout:15000 });
+  assert.match(await celular.locator('#aviso').textContent(), /Não há outra pronta/);
+  for (let i = 0; i < 200 && envios.length < 3; i++) await new Promise(r => setTimeout(r, 30));
+  assert.deepEqual(envios, ['3', '4', '1']);
 });

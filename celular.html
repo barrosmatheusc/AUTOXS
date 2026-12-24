@@ -561,6 +561,25 @@ async function executar(aviso, tarefa) {
 }
 const situacaoDe = m => m.andamento || m.conferindo ? 'andamento'
   : m.id !== null && !m.faltaFoto && !m.faltaChapeu && !m.aviso ? 'pronta' : 'falta';
+function abrirPendente(item, mensagem) {
+  if ($('[data-aba=pendentes]').hidden) $('[data-ir=pendentes]').click();
+  atual = item.id; $('#p-lista').hidden = true; $('#p-materia').hidden = false;
+  $('#p-titulo').textContent = item.titulo; passo(''); avisar(''); scrollTo(0, 0);
+  executar('Abrindo…', () => seguir(mensagem));
+}
+// Depois de enviar, segue para a próxima pronta. A que falhou fica na lista,
+// onde o motivo aparece.
+async function abrirProxima(enviada) {
+  const minha = geracao;
+  const { materias } = await pedir('pendentes').catch(() => ({ materias:[] }));
+  if (minha !== geracao) return; // a pessoa já foi para outro lugar
+  const posicao = materias.findIndex(m => m.id === enviada);
+  const prontas = [...materias.slice(posicao + 1), ...materias.slice(0, Math.max(posicao, 0))]
+    .filter(m => m.id !== enviada && situacaoDe(m) === 'pronta' && !m.falha);
+  if (!prontas.length) return deixarNaFila('📥 Envio na fila do computador. Não há outra pronta para revisar.');
+  soltar();
+  abrirPendente(prontas[0], '📥 A anterior está sendo enviada. ' + (prontas.length > 1 ? `Esta é a próxima de ${prontas.length} para revisar.` : 'Esta é a última para revisar.'));
+}
 function linhaPendente(item) {
   const botao = document.createElement('button'); botao.textContent = item.titulo;
   const falta = document.createElement('small');
@@ -572,12 +591,7 @@ function linhaPendente(item) {
   botao.classList.toggle('pronta', pronta);
   botao.append(falta);
   botao.disabled = Boolean(item.andamento) || item.id === null;
-  botao.onclick = () => {
-    if ($('[data-aba=pendentes]').hidden) $('[data-ir=pendentes]').click();
-    atual = item.id; $('#p-lista').hidden = true; $('#p-materia').hidden = false;
-    $('#p-titulo').textContent = item.titulo; passo(''); avisar(''); scrollTo(0, 0);
-    executar('Abrindo…', seguir);
-  };
+  botao.onclick = () => abrirPendente(item);
   const linha = document.createElement('div'); linha.className = 'pendente'; linha.append(botao);
   botao.classList.toggle('sozinha', Boolean(porVer));
   if (pronta && !porVer) {
@@ -830,8 +844,9 @@ $('#e-foto').onclick = () => executar('', abrirFotos);
 $('#r-enviar').onclick = () => executar('Mandando para o computador…', async () => {
   $('#r-enviar').disabled = true;
   try {
-    await pedir('enviar', { id:atual, versao:dados.versao });
-    await deixarNaFila('📥 Envio na fila do computador. A matéria sai da lista quando o site confirmar.');
+    const enviada = atual;
+    await pedir('enviar', { id:enviada, versao:dados.versao });
+    await abrirProxima(enviada);
   } finally { $('#r-enviar').disabled = false; }
 });
 
