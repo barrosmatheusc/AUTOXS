@@ -52,11 +52,17 @@
   campos.escolher.addEventListener('click',async()=>{
     if(processando) return;
     campos.escolher.disabled=true;
+    const antes=campos.statusDownload.textContent;
+    const aviso='Escolha a pasta na janela do Windows que abriu.';
+    estado(campos.statusDownload,aviso);
     try {
       const resultado=await window.operacaoGeradorVideos({acao:'escolherPastaDestino'});
       if(!resultado.cancelado) window.atualizarPastaVideos(resultado.pasta);
     } catch(erro) { estado(campos.statusDownload,`Falha ao escolher pasta: ${erro.message}`,true); }
-    finally { campos.escolher.disabled=false; }
+    finally {
+      campos.escolher.disabled=false;
+      if(campos.statusDownload.textContent===aviso) estado(campos.statusDownload,antes);
+    }
   });
   campos.processar.addEventListener('click',async()=>{
     if(processando) return;

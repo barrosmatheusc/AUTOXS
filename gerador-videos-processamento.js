@@ -5,6 +5,7 @@ const { spawn } = require('node:child_process');
 const { StringDecoder } = require('node:string_decoder');
 const { pathToFileURL } = require('node:url');
 const { randomUUID } = require('node:crypto');
+const { escolherPastaWindows } = require('./janela-windows');
 const { fileURLToPath } = require('node:url');
 
 const PASTA_DADOS = path.join(__dirname, 'gerador-videos', 'dados');
@@ -18,15 +19,6 @@ async function pastaDownloadsWindows() {
   if (!pasta || !(await fs.stat(pasta).catch(() => null))?.isDirectory())
     throw new Error('Não foi possível localizar a pasta Downloads do Windows. Escolha outra pasta.');
   return pasta;
-}
-
-async function escolherPastaWindows() {
-  if (process.platform !== 'win32') throw new Error('Escolha de pasta disponível somente no Windows.');
-  const comando = '$shell = New-Object -ComObject Shell.Application; ' +
-    '$item = $shell.BrowseForFolder(0,"Escolha a pasta para os vídeos do AutoXS",0,0); ' +
-    'if ($item) { [Console]::Out.Write($item.Self.Path) }';
-  const { stdout } = await executarComando('powershell.exe',['-NoProfile','-Command',comando]);
-  return stdout.trim() || null;
 }
 
 async function abrirPastaWindows(pasta) {
@@ -84,7 +76,7 @@ function executarComando(binario, argumentos, { signal, cwd } = {}) {
 
 function criarProcessadorVideos({ pastaDados = PASTA_DADOS, executar = executarComando,
   binarios = {}, modelo = process.env.AUTOXS_WHISPER_MODEL || 'small', informar = () => {},
-  resolverDownloads = pastaDownloadsWindows, selecionarDiretorio = escolherPastaWindows,
+  resolverDownloads = pastaDownloadsWindows, selecionarDiretorio = () => escolherPastaWindows(),
   abrirDiretorio = abrirPastaWindows, pastaInicial = null, aoSelecionarPasta = async () => {} } = {}) {
   const pythonLocal = path.join(__dirname, 'gerador-videos', '.venv',
     process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
@@ -327,4 +319,4 @@ function criarProcessadorVideos({ pastaDados = PASTA_DADOS, executar = executarC
   return { iniciar, tentarTranscricao, cancelar, obterPastaDestino, escolherPastaDestino, definirPastaDestino, abrirPastaVideo };
 }
 
-module.exports = { validarUrlInstagram, executarComando, criarProcessadorVideos, escolherPastaWindows, pastaDownloadsWindows };
+module.exports = { validarUrlInstagram, executarComando, criarProcessadorVideos, pastaDownloadsWindows };
