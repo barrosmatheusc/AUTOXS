@@ -47,8 +47,18 @@ h2 { font-size: 18px; margin: 14px 0 8px; }
 .opcao { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 14px 0 0; color: inherit; font-size: 15px; }
 .opcao input { width: 22px; height: 22px; margin: 0; flex: none; }
 section:has(#p-materia:not([hidden])) #p-sozinho { display: none; }
-#p-lista .claude-agora { border-color: #a2edc5; opacity: 1; }
-#p-lista .claude-agora small { display: flex; align-items: center; gap: 10px; color: #a2edc5; }
+/* Uma cor por grupo: verde envia, roxo confere, laranja completa, azul espera. */
+[data-grupo="pronta"] { --cor: #a2edc5; --fundo: #17342a; }
+[data-grupo="conferir"] { --cor: #d3b8ff; --fundo: #2c2342; }
+[data-grupo="falta"] { --cor: #ffb86b; --fundo: #38270f; }
+[data-grupo="andamento"] { --cor: #8cc8ff; --fundo: #14293b; }
+#p-lista h2 { display: flex; align-items: center; gap: 10px; margin-top: 22px; color: var(--cor); }
+#p-lista h2::before { content: ''; flex: none; width: 14px; height: 14px; border-radius: 4px; background: var(--cor); }
+.pendente > button:first-child { background: var(--fundo) !important; border-color: var(--cor) !important; border-left-width: 6px !important; }
+.pendente small { color: var(--cor) !important; }
+#p-lista .claude-agora { opacity: 1; }
+#p-lista .claude-agora small { display: flex; align-items: center; gap: 10px; }
+#p-lista .claude-pontos i { background: var(--cor); }
 .claude-pontos { flex: none; display: flex; gap: 4px; }
 .claude-pontos i { width: 7px; height: 7px; border-radius: 50%; background: #a2edc5; animation: claude-ponto 1s ease-in-out infinite; }
 .claude-pontos i:nth-child(2) { animation-delay: .16s; } .claude-pontos i:nth-child(3) { animation-delay: .32s; }
@@ -626,11 +636,13 @@ async function abrirProxima(enviada) {
   soltar();
   abrirPendente(prontas[0], '📥 A anterior está sendo enviada. ' + (prontas.length > 1 ? `Esta é a próxima de ${prontas.length} para revisar.` : 'Esta é a última para revisar.'));
 }
+// Foto do Claude ainda não vista fica separada das que já podem ser enviadas.
+const grupoDe = item => situacaoDe(item) === 'pronta' && item.claude && !item.claude.vista ? 'conferir' : situacaoDe(item);
 function linhaPendente(item) {
   const botao = document.createElement('button'); botao.textContent = item.titulo;
   const falta = document.createElement('small');
   const pronta = situacaoDe(item) === 'pronta';
-  const porVer = pronta && item.claude && !item.claude.vista;
+  const porVer = grupoDe(item) === 'conferir';
   falta.textContent = pronta ? (item.falha ? '⚠️ ' + item.falha : porVer ? 'Foto escolhida pelo Claude. Toque para conferir ›' : 'Toque para revisar ›') : item.andamento ? '⏳ ' + item.andamento + '…' : item.conferindo ? '⏳ Conferindo…'
     : [item.falha && '⚠️ ' + item.falha, item.faltaFoto && (item.esperaClaude ? 'O Claude vai escolher a foto' : 'Falta foto'), item.faltaChapeu && 'Falta chapéu', item.aviso,
       item.id === null && 'A aba foi fechada no computador'].filter(Boolean).join(' · ');
@@ -644,7 +656,7 @@ function linhaPendente(item) {
     falta.textContent = 'O Claude está escolhendo a foto'; falta.prepend(pontos);
     botao.classList.add('claude-agora');
   }
-  const linha = document.createElement('div'); linha.className = 'pendente'; linha.append(botao);
+  const linha = document.createElement('div'); linha.className = 'pendente'; linha.dataset.grupo = grupoDe(item); linha.append(botao);
   botao.classList.toggle('sozinha', Boolean(porVer));
   if (pronta && !porVer) {
     const enviar = document.createElement('button'); enviar.className = 'enviar'; enviar.textContent = 'Enviar ao site';
@@ -691,13 +703,12 @@ async function listarPendentes(discreto) {
     if (pedido !== pedidoLista) return; // já há uma lista mais nova a caminho
     $('#p-claude').textContent = avisoClaude || '';
     const grupos = [
-      ['Prontas para enviar', m => situacaoDe(m) === 'pronta'],
-      ['Falta completar', m => situacaoDe(m) === 'falta'],
-      ['Computador trabalhando', m => situacaoDe(m) === 'andamento'] ];
-    $('#p-lista').replaceChildren(...grupos.flatMap(([nome, pertence]) => {
-      const itens = materias.filter(pertence);
+      ['Prontas para enviar', 'pronta'], ['Conferir a foto do Claude', 'conferir'],
+      ['Falta completar', 'falta'], ['Computador trabalhando', 'andamento'] ];
+    $('#p-lista').replaceChildren(...grupos.flatMap(([nome, grupo]) => {
+      const itens = materias.filter(m => grupoDe(m) === grupo);
       if (!itens.length) return [];
-      const cabeca = document.createElement('h2'); cabeca.textContent = `${nome} (${itens.length})`;
+      const cabeca = document.createElement('h2'); cabeca.textContent = `${nome} (${itens.length})`; cabeca.dataset.grupo = grupo;
       return [cabeca, ...itens.map(linhaPendente)];
     }));
     if (!materias.length) $('#p-lista').textContent = 'Nenhuma matéria pendente.';

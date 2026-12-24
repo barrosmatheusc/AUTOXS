@@ -409,3 +409,28 @@ test('revisão: depois de enviar, abre a próxima pronta e no fim volta para a l
   for (let i = 0; i < 200 && envios.length < 3; i++) await new Promise(r => setTimeout(r, 30));
   assert.deepEqual(envios, ['3', '4', '1']);
 });
+
+test('cada grupo de Pendentes tem a sua cor, e a foto do Claude por conferir fica separada', async t => {
+  const pasta = await fs.mkdtemp(path.join(os.tmpdir(), 'autoxs-cores-')); t.after(() => fs.rm(pasta, { recursive:true, force:true }));
+  const controle = criarControleCelular({ arquivo:path.join(pasta, 'c.json'), porta:0, endereco:'127.0.0.1', pastaFotos:pasta, soTailscale:false,
+    abas:() => [], atualizar:async () => ({}), enviar:async () => ({}), compartilhamento:{}, reiniciar:() => {} });
+  t.after(() => controle.encerrar());
+  await controle.definirAcesso({ usuario:'redacao', senha:'senha-de-teste-123' });
+  const porta = new URL((await controle.ligar()).enderecos[0].url).port;
+  const navegador = await chromium.launch({ channel:'msedge', headless:true }); t.after(() => navegador.close());
+  const celular = await navegador.newPage({ viewport:{ width:360, height:900 } });
+  const claude = { ilustrativa:false, motivo:'ok' };
+  await celular.route('**/api/pendentes', rota => rota.fulfill({ json:{ ok:true, avisoClaude:'', materias:[
+    { id:1, titulo:'Ifal abre vagas para cursos técnicos' }, { id:2, titulo:'Chuva alaga ruas de Maceió', claude:{ ...claude, vista:false } },
+    { id:3, titulo:'Juros caem pela terceira vez', claude:{ ...claude, vista:true } }, { id:4, titulo:'Feira reúne produtores', faltaFoto:true, faltaChapeu:true },
+    { id:5, titulo:'Festival começa hoje', andamento:'Claude escolhendo a foto', claudeAgora:true }] } }));
+  await celular.goto(`http://127.0.0.1:${porta}/`);
+  await celular.locator('#usuario').fill('redacao'); await celular.locator('#senha').fill('senha-de-teste-123'); await celular.keyboard.press('Enter');
+  await celular.locator('[data-ir=pendentes]').click();
+  await celular.locator('#p-lista h2').first().waitFor();
+  assert.deepEqual(await celular.locator('#p-lista h2').allTextContents(),
+    ['Prontas para enviar (2)', 'Conferir a foto do Claude (1)', 'Falta completar (1)', 'Computador trabalhando (1)']);
+  const cores = await celular.locator('#p-lista h2').evaluateAll(t => t.map(h => getComputedStyle(h).color));
+  assert.equal(new Set(cores).size, 4);
+  if (process.env.FOTO_CORES) await celular.screenshot({ path:process.env.FOTO_CORES });
+});
