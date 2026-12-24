@@ -288,3 +288,82 @@ test('nova matéria preenchida pode ser enviada ou revisada na mesma tela', asyn
   assert.equal(await celular.getByRole('button', { name:'Enviar ao site' }).filter({ visible:true }).count(), 0);
   assert.equal(envios, 1);
 });
+
+test('envio sozinho: só sai a matéria que o celular acabou de completar', async t => {
+  const navegador = await chromium.launch({ channel:'msedge', headless:true }); t.after(() => navegador.close());
+  const contexto = await navegador.newContext();
+  await contexto.route('http://manual.test/**', rota => rota.fulfill({ contentType:'text/html', body:paginaSemFoto('Matéria ' + rota.request().url().split('/').pop()) }));
+  const enviadas = [], sobre = new Map(); let ligado = true;
+  const abrir = async (n, estado) => { const aba = await contexto.newPage(); await aba.goto('http://manual.test/news/edit/' + n); sobre.set(aba, estado); return aba; };
+  // 1: falta só o chapéu. 2: já completa. 3: assunto a conferir. 4: falta também a foto. 5: opção desligada.
+  const abas = [await abrir(1, { temImagem:true }), await abrir(2, { temImagem:true, temChapeu:true }),
+    await abrir(3, { temImagem:true, conferenciaCategoria:{ revisar:true, mensagem:'Confira a categoria.' } }), await abrir(4, { temImagem:false }), await abrir(5, { temImagem:true })];
+  const pendentes = criarPendentes({ abas:() => abas, origens:['http://manual.test'], envioSozinho:() => ligado,
+    lerSituacao:async p => ({ temChapeu:Boolean(await p.locator('#inp_hat').inputValue()), ...sobre.get(p) }),
+    enviarPagina:async aba => { enviadas.push(aba.url().split('/').pop()); return true; } });
+  const ids = Object.fromEntries((await pendentes.pendentes()).map(m => [m.titulo.split(' ')[1], m.id]));
+  const chapeu = async n => { await pendentes.enfileirar('salvar', { id:ids[n], campos:{ chapeu:'economia' } });
+    while (pendentes.ocupada()) await new Promise(r => setTimeout(r, 30)); };
+  for (const n of [2, 3, 4]) await chapeu(n);
+  assert.deepEqual(enviadas, []);
+  await chapeu(1);
+  assert.deepEqual(enviadas, ['1']);
+  ligado = false; await chapeu(5);
+  assert.deepEqual(enviadas, ['1']);
+  assert.ok(!(await pendentes.pendentes()).some(m => m.titulo === 'Matéria 1'));
+});
+
+test('envio sozinho: foto do Claude ainda não vista espera a conferência', async t => {
+  const navegador = await chromium.launch({ channel:'msedge', headless:true }); t.after(() => navegador.close());
+  const aba = await navegador.newPage();
+  await aba.route('http://manual.test/**', rota => rota.fulfill({ contentType:'text/html', body:rota.request().url().endsWith('save') ? '{}' : paginaSemFoto('Primeira') }));
+  await aba.goto('http://manual.test/news/edit/1');
+  let envios = 0;
+  const pendentes = criarPendentes({ abas:() => [aba], origens:['http://manual.test'], envioSozinho:() => true,
+    escolher:async () => ({ foto:{ id:'7', nome:'foto7.jpg' }, ilustrativa:false, motivo:'combina' }),
+    lerSituacao:async p => ({ temChapeu:Boolean(await p.locator('#inp_hat').inputValue()), temImagem:Boolean(await p.locator('[name=image_id]').inputValue()) }),
+    enviarPagina:async () => { envios++; return true; } });
+  const [{ id }] = await pendentes.pendentes();
+  await pendentes.pedirClaude({ id });
+  for (let i = 0; i < 300 && !await pendentes.fotoDoClaude(aba); i++) await new Promise(r => setTimeout(r, 50));
+  let item; do { await new Promise(r => setTimeout(r, 50)); [item] = await pendentes.pendentes(); } while (item.andamento || item.conferindo);
+  assert.equal(item.faltaFoto, false);
+  await pendentes.enfileirar('salvar', { id, campos:{ chapeu:'economia' } });
+  while (pendentes.ocupada()) await new Promise(r => setTimeout(r, 50));
+  assert.equal(envios, 0);
+});
+
+test('envio sozinho: começa desligado e, ligado no celular, publica depois da foto e do chapéu', async t => {
+  const navegador = await chromium.launch({ channel:'msedge', headless:true }); t.after(() => navegador.close());
+  const contexto = await navegador.newContext();
+  await contexto.route('http://manual.test/**', rota => rota.fulfill({ contentType:'text/html', body:rota.request().url().endsWith('save') ? '{}' : paginaSemFoto('Primeira') }));
+  const aba = await contexto.newPage(); await aba.goto('http://manual.test/news/edit/1');
+  const pasta = await fs.mkdtemp(path.join(os.tmpdir(), 'autoxs-sozinho-')); t.after(() => fs.rm(pasta, { recursive:true, force:true }));
+  let envios = 0;
+  const controle = criarControleCelular({ arquivo:path.join(pasta, 'c.json'), porta:0, endereco:'127.0.0.1', pastaFotos:pasta, soTailscale:false,
+    abas:() => [aba], origens:['http://manual.test'], atualizar:async () => ({}), enviar:async () => ({}), compartilhamento:{}, reiniciar:() => {},
+    enviarPagina:async () => { envios++; await aba.close(); return true; }, claudeInstalado:() => false,
+    lerSituacao:async p => ({ temChapeu:Boolean(await p.locator('#inp_hat').inputValue()), temImagem:Boolean(await p.locator('[name=image_id]').inputValue()) }) });
+  t.after(() => controle.encerrar());
+  await controle.definirAcesso({ usuario:'redacao', senha:'senha-de-teste-123' });
+  const celular = await navegador.newPage({ viewport:{ width:360, height:740 } });
+  const perguntas = []; celular.on('dialog', d => { perguntas.push(d.message()); return perguntas.length === 1 ? d.dismiss() : d.accept(); });
+  await celular.goto((await controle.ligar()).enderecos[0].url.replace(/\/\/[^:]+/, '//127.0.0.1'));
+  await celular.locator('#usuario').fill('redacao'); await celular.locator('#senha').fill('senha-de-teste-123'); await celular.keyboard.press('Enter');
+  await celular.locator('[data-ir=pendentes]').click();
+  const caixa = celular.locator('#envio-sozinho');
+  assert.equal(await caixa.isChecked(), false);
+  await caixa.click(); assert.equal(await caixa.isChecked(), false, 'recusou a pergunta');
+  await caixa.click();
+  while (!/"envioSozinho": true/.test(await fs.readFile(path.join(pasta, 'c.json'), 'utf8'))) await new Promise(r => setTimeout(r, 30));
+  await celular.locator('#p-lista button').filter({ hasText:'Primeira' }).waitFor();
+  if (process.env.FOTO_SOZINHO) await celular.screenshot({ path:process.env.FOTO_SOZINHO });
+  await celular.locator('#p-lista button').filter({ hasText:'Primeira' }).click();
+  await celular.locator('#fotos-grade button').click();
+  await celular.locator('#p-chapeu').fill('economia');
+  assert.equal(envios, 0);
+  await celular.getByRole('button', { name:'Usar este chapéu' }).click();
+  await celular.locator('#p-lista').filter({ hasText:'Nenhuma matéria pendente' }).waitFor({ timeout:15000 });
+  assert.equal(envios, 1);
+  assert.match(perguntas[0], /publicada/);
+});

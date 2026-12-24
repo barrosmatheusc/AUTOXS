@@ -71,7 +71,8 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
   let portaAtiva = porta;
   let dados = null;
   const acesso = criarAcesso();
-  const pendentes = criarPendentes({ abas, lerSituacao, enviarPagina, origens, escolher, registrarClaude });
+  const pendentes = criarPendentes({ abas, lerSituacao, enviarPagina, origens, escolher, registrarClaude,
+    envioSozinho:() => dados?.envioSozinho === true });
   // Enquanto o lote roda, as abas são dele.
   const livre = () => { if (tarefas.atualizar?.ocupada) throw new Error('Aguarde o Atualizar terminar.'); };
   // Atualizar e Preencher seguem em trilhas separadas, como no painel.
@@ -131,7 +132,7 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
     async estado() {
       const nova = tarefas.preencher;
       if (nova?.materiaId && pendentes.foiEnviada(nova.materiaId)) Object.assign(nova, { enviada:true, resultado:'Enviada ao site.' });
-      return { tarefas, fila:pendentes.fila(), claude:situacaoClaude() };
+      return { tarefas, fila:pendentes.fila(), claude:situacaoClaude(), envioSozinho:dados.envioSozinho === true };
     },
     async atualizar({ pagina }) {
       if (pagina !== 1 && pagina !== 2) throw new Error('Escolha Página 1 ou Página 2.');
@@ -176,6 +177,7 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
       return {};
     },
     async pendentes() { livre(); return { materias:await pendentes.pendentes(), avisoClaude:pendentes.avisoClaude() }; },
+    async envioSozinho({ ligado }) { dados.envioSozinho = ligado === true; await salvar(); return {}; },
     async claudeFotos({ ligado }) { dados.claudeFotos = ligado === true; await salvar(); return {}; },
     async pedirClaude(pedido) { livre(); return pendentes.pedirClaude(pedido); },
     async fotoVista(pedido) { livre(); return pendentes.fotoVista(pedido); },

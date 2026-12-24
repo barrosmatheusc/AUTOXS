@@ -41,6 +41,8 @@ h2 { font-size: 18px; margin: 14px 0 8px; }
 #fotos-claude { margin-bottom: 8px; }
 .opcao { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: 14px 0 0; color: inherit; font-size: 15px; }
 .opcao input { width: 22px; height: 22px; margin: 0; flex: none; }
+section:has(#p-materia:not([hidden])) #p-sozinho { display: none; }
+#p-sozinho .opcao { margin-top: 0; }
 #p-claude:empty { display: none; }
 #p-claude { color: #ffe0a1; }
 #palavras-limpar { margin: 0 0 12px; padding: 10px; font-size: 14px; }
@@ -126,6 +128,10 @@ h2 { font-size: 18px; margin: 14px 0 8px; }
 
   <section data-aba="pendentes" hidden>
     <p class="dica" id="p-claude" role="status"></p>
+    <div id="p-sozinho">
+      <label class="opcao"><input type="checkbox" id="envio-sozinho"> Enviar ao site sozinho</label>
+      <p class="dica">Assim que você completar a foto e o chapéu. Foto do Claude espera você conferir.</p>
+    </div>
     <div id="p-lista"></div>
     <div id="p-materia" hidden>
       <button class="sec" id="p-voltar">← Pendentes</button>
@@ -248,7 +254,8 @@ async function agir(botao, tarefa) {
 async function acompanhar() {
   if ($('#app').hidden || document.hidden) return;
   try {
-    const { tarefas, fila, claude } = await pedir('estado');
+    const { tarefas, fila, claude, envioSozinho } = await pedir('estado');
+    if (!$('#envio-sozinho').disabled) $('#envio-sozinho').checked = envioSozinho;
     if (!$('#claude-fotos').disabled) $('#claude-fotos').checked = claude.ligado;
     $('#claude-estado').textContent = claude.instalado ? 'Você confere cada foto antes de enviar.' : 'Falta ligar: no computador, abra "LIGAR CLAUDE NAS FOTOS".';
     claudePronto = claude.instalado;
@@ -640,10 +647,11 @@ function mostrarResumo() {
   $('#r-autor').textContent = [dados.autor && 'Autor: ' + dados.autor, dados.categoria && 'Categoria: ' + dados.categoria].filter(Boolean).join(' · ');
   passo('resumo');
 }
+const destinoDaFila = () => $('#envio-sozinho').checked && !dados.claude ? 'a matéria vai sozinha para o site.' : 'a matéria aparece em Prontas para enviar.';
 // A foto fica com o computador; se faltar chapéu, já dá para escolher.
 async function depoisDaFoto() {
   fotoNaFila = true;
-  if (!dados.faltaChapeu) return deixarNaFila('📥 Foto na fila do computador. Quando terminar, a matéria aparece em Prontas para enviar.');
+  if (!dados.faltaChapeu) return deixarNaFila('📥 Foto na fila do computador. Quando terminar, ' + destinoDaFila());
   mostrarChapeu(); scrollTo(0, 0);
   estado('📥 Foto na fila do computador. Escolha o chapéu ou volte para outra matéria.');
 }
@@ -739,6 +747,11 @@ $('#fotos-claude').onclick = () => {
     await deixarNaFila('O Claude vai escolher a foto. Quando terminar, a matéria muda na lista.');
   });
 };
+$('#envio-sozinho').onchange = e => {
+  const caixa = e.target;
+  if (caixa.checked && !confirm('Ligar o envio sozinho? Quando você completar a foto e o chapéu, a matéria será publicada sem perguntar de novo.')) { caixa.checked = false; return; }
+  agir(caixa, () => pedir('envioSozinho', { ligado:caixa.checked }));
+};
 $('#claude-fotos').onchange = e => agir(e.target, () => pedir('claudeFotos', { ligado:e.target.checked }));
 $('#fotos-enviar').onclick = () => $('#fotos-arquivo').click();
 $('#fotos-arquivo').onchange = () => {
@@ -758,9 +771,10 @@ $('#fotos-mais').onclick = () => executar('', () => buscar(ultimoTermo, carregad
 document.querySelector('[data-passo=chapeu]').onsubmit = e => {
   e.preventDefault();
   executar('Salvando o chapéu…', async () => {
-    if (!fotoNaFila) { await pedir('salvar', { id:atual, campos:{ chapeu:$('#p-chapeu').value } }); return seguir(); }
+    // Com foto do Claude, o resumo aparece em seguida para conferir.
+    if (!fotoNaFila && (dados.claude || !$('#envio-sozinho').checked)) { await pedir('salvar', { id:atual, campos:{ chapeu:$('#p-chapeu').value } }); return seguir(); }
     await pedir('chapeu', { id:atual, chapeu:$('#p-chapeu').value });
-    await deixarNaFila('📥 Na fila do computador. Quando terminar, a matéria aparece em Prontas para enviar.');
+    await deixarNaFila('📥 Na fila do computador. Quando terminar, ' + destinoDaFila());
   });
 };
 $('#r-revisar').onclick = () => {

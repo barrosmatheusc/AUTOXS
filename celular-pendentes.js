@@ -32,7 +32,9 @@ const noPrazo = (tarefa, ms, padrao) => {
   return Promise.race([tarefa, new Promise(pronto => { relogio = setTimeout(pronto, ms, padrao); })]).finally(() => clearTimeout(relogio));
 };
 
-function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS, escolher = escolherComClaude, registrarClaude = () => {} }) {
+function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS, escolher = escolherComClaude, registrarClaude = () => {},
+  // Ligado pelo operador: completar a matéria pelo celular já a envia ao site.
+  envioSozinho = () => false }) {
   const ids = new WeakMap();
   const ocupadas = new WeakSet();
   // Crédito informado no texto da matéria, aplicado quando a foto for escolhida.
@@ -303,6 +305,21 @@ function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS, es
         esperaClaude.push({ aba, trocar:false, soRepetida:true });
     andarClaude();
   }
+  const falta = estado => estado.faltaFoto || estado.faltaChapeu;
+  async function faltaAlgo(id) {
+    const aba = abas().find(p => permitida(p) && idDe(p) === id);
+    return Boolean(aba) && falta(await situacao(aba));
+  }
+  // Só a matéria que o celular acabou de completar, sem aviso nenhum. Foto do
+  // Claude ainda não vista e assunto a conferir continuam esperando a pessoa.
+  async function enviarCompletada(id, trabalho) {
+    const aba = abas().find(p => permitida(p) && idDe(p) === id);
+    if (!aba) return;
+    const estado = await situacao(aba);
+    if (falta(estado) || estado.aviso || (estado.claude && !estado.claude.vista)) return;
+    trabalho.rotulo = ROTULOS.enviar;
+    await acoes.enviar({ id, direto:true, titulo:trabalho.titulo });
+  }
   async function escolherUma({ aba, trocar, soRepetida = false }) {
     if (!permitida(aba)) return;
     const id = idDe(aba);
@@ -401,8 +418,12 @@ function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS, es
       corrente = corrente.then(async () => {
         trabalho.rotulo = ROTULOS[acao];
         try {
+          if (envioSozinho() && acao !== 'enviar') trabalho.faltava ||= await faltaAlgo(id);
           const { aviso } = await acoes[acao](pedido);
           if (aviso) trabalho.avisos.push(aviso);
+          // Espera o último pedido desta matéria: pode haver outra foto ou chapéu a caminho.
+          if (envioSozinho() && acao !== 'enviar' && trabalho.faltava && trabalho.faltam === 1 && !trabalho.avisos.length)
+            await enviarCompletada(id, trabalho);
         } catch (erro) { trabalho.avisos.push(mensagemSimples(erro)); }
         trabalho.faltam--;
         trabalho.rotulo = 'Na fila';
