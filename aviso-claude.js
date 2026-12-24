@@ -1,11 +1,17 @@
 // Aviso na aba da matéria: mostra, no computador, que o Claude está escolhendo
-// a foto, em que etapa está e o que ele decidiu. Fica fora do formulário e não
+// a foto, em que etapa está e o que ele decidiu. O nome da aba também muda, para
+// achar de longe a aba em que ele está. Fica fora do formulário e não
 // cobre cliques; só o botão de fechar responde ao mouse.
 const LIMITE = 2000;
 
 function desenhar({ estado, titulo, texto }) {
   const antigo = document.getElementById('autoxs-aviso-claude');
-  if (!estado) { antigo?.remove(); return; }
+  // Nome da aba: só a marca do começo muda; o título do site continua.
+  const marcarNome = marca => {
+    document.title = (marca ? marca + ' · ' : '') + document.title.replace(/^(?:[●○]{3} Claude|⏳ Claude|✓ Foto|⚠ Foto) · /, '');
+  };
+  const limparNome = () => { clearInterval(window.__autoxsNomeClaude); marcarNome(''); };
+  if (!estado) { antigo?.remove(); limparNome(); return; }
   // Mudou só a etapa: troca o texto sem recomeçar a animação.
   if (antigo?.dataset.estado === estado) {
     antigo.querySelector('[data-titulo]').textContent = titulo;
@@ -33,14 +39,30 @@ function desenhar({ estado, titulo, texto }) {
   miolo.append(forte, detalhe);
   const fechar = document.createElement('button'); fechar.type = 'button'; fechar.textContent = '×'; fechar.setAttribute('aria-label', 'Fechar o aviso do Claude');
   fechar.style.cssText = 'flex:none;align-self:flex-start;border:0;background:transparent;color:#fff;font-size:18px;line-height:1;cursor:pointer;pointer-events:auto;padding:2px 4px';
-  fechar.onclick = () => caixa.remove();
+  fechar.onclick = () => { caixa.remove(); limparNome(); };
   caixa.append(icone, miolo, fechar);
+  limparNome();
   if (estado === 'trabalhando') {
+    const quadros = ['●○○', '○●○', '○○●']; let quadro = 0;
+    const andar = () => marcarNome(quadros[quadro++ % 3] + ' Claude');
+    andar();
+    if (!parado) window.__autoxsNomeClaude = setInterval(andar, 1000);
+    // Moldura em volta da página, sem cobrir cliques.
+    const moldura = document.createElement('span'); moldura.dataset.moldura = '';
+    moldura.style.cssText = `position:fixed;inset:0;border:5px solid ${cores[1]};box-shadow:inset 0 0 26px ${cores[1]};pointer-events:none`;
+    caixa.append(moldura);
+    if (!parado) moldura.animate([{ opacity:.25 }, { opacity:1 }, { opacity:.25 }], { duration:1800, iterations:Infinity, easing:'ease-in-out' });
     const barra = document.createElement('span');
     barra.style.cssText = `position:absolute;left:0;bottom:0;height:3px;width:40%;background:${cores[1]}`;
     caixa.append(barra);
     if (parado) barra.style.width = '100%';
     else barra.animate([{ transform:'translateX(-100%)' }, { transform:'translateX(250%)' }], { duration:1600, iterations:Infinity, easing:'ease-in-out' });
+  }
+  if (estado === 'espera') marcarNome('⏳ Claude');
+  if (estado === 'pronta' || estado === 'falta') {
+    marcarNome(estado === 'pronta' ? '✓ Foto' : '⚠ Foto');
+    // A marca do resultado some quando a pessoa abre a aba.
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && caixa.isConnected) limparNome(); }, { once:true });
   }
   document.body.append(caixa);
 }
