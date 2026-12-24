@@ -71,6 +71,8 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
   let portaAtiva = porta;
   let dados = null;
   const acesso = criarAcesso();
+  // Muda a cada abertura do AutoXS: é como o celular sabe que ele voltou.
+  const execucao = randomUUID();
   const pendentes = criarPendentes({ abas, lerSituacao, enviarPagina, origens, escolher, registrarClaude,
     envioSozinho:() => dados?.envioSozinho === true });
   // Enquanto o lote roda, as abas são dele.
@@ -132,7 +134,7 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
     async estado() {
       const nova = tarefas.preencher;
       if (nova?.materiaId && pendentes.foiEnviada(nova.materiaId)) Object.assign(nova, { enviada:true, resultado:'Enviada ao site.' });
-      return { tarefas, fila:pendentes.fila(), claude:situacaoClaude(), envioSozinho:dados.envioSozinho === true };
+      return { execucao, tarefas, fila:pendentes.fila(), claude:situacaoClaude(), envioSozinho:dados.envioSozinho === true };
     },
     async atualizar({ pagina }) {
       if (pagina !== 1 && pagina !== 2) throw new Error('Escolha Página 1 ou Página 2.');

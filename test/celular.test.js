@@ -347,3 +347,33 @@ test('vídeo: endereço de rede não é aceito como pasta', async () => {
   await assert.rejects(pastas.listar('\\\\servidor\\pasta'), /pasta da lista/);
   await assert.rejects(pastas.listar('//servidor/pasta'), /pasta da lista/);
 });
+
+test('reiniciar: o celular espera o AutoXS voltar e recarrega a página sozinho, sem novo login', async t => {
+  const pasta = await fs.mkdtemp(path.join(os.tmpdir(), 'autoxs-reinicio-')); t.after(() => fs.rm(pasta, { recursive:true, force:true }));
+  let pedidos = 0;
+  const criar = porta => criarControleCelular({ arquivo:path.join(pasta, 'celular.json'), porta, endereco:'127.0.0.1', pastaFotos:pasta, soTailscale:false,
+    redes:redeFalsa, atualizar:async () => ({}), enviar:async () => ({}), compartilhamento:{}, reiniciar:() => { pedidos++; } });
+  const antigo = criar(0);
+  await antigo.definirAcesso({ usuario:'redacao', senha:SENHA });
+  const porta = Number(new URL((await antigo.ligar()).enderecos[0].url).port);
+  const navegador = await chromium.launch({ channel:'msedge', headless:true }); t.after(() => navegador.close());
+  const pagina = await navegador.newPage({ viewport:{ width:360, height:740 } });
+  pagina.on('dialog', d => d.accept());
+  await pagina.goto(`http://127.0.0.1:${porta}/`);
+  await pagina.locator('#usuario').fill('redacao'); await pagina.locator('#senha').fill(SENHA); await pagina.keyboard.press('Enter');
+  await pagina.locator('#reiniciar').click();
+  await pagina.locator('#reinicio').waitFor();
+  await conferirAte(() => pedidos === 1);
+  // O AutoXS antigo ainda responde: não recarrega antes da hora.
+  await pagina.evaluate(() => { window.antiga = true; });
+  await new Promise(r => setTimeout(r, 2600));
+  assert.equal(await pagina.evaluate(() => window.antiga), true);
+  await antigo.encerrar();
+  await new Promise(r => setTimeout(r, 2200));
+  assert.equal(await pagina.locator('#reinicio').isVisible(), true);
+  const novo = criar(porta); t.after(() => novo.encerrar());
+  await novo.retomar();
+  await pagina.waitForFunction(() => !window.antiga && /reiniciado/.test(document.querySelector('#aviso').textContent));
+  assert.equal(await pagina.locator('#app').isVisible(), true);
+  assert.equal(await pagina.locator('#entrada').isVisible(), false);
+});

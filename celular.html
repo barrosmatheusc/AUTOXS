@@ -74,6 +74,11 @@ section:has(#p-materia:not([hidden])) #p-sozinho { display: none; }
   <button>Entrar</button>
 </form>
 
+<div id="reinicio" class="cartao" role="status" hidden>
+  <strong>⏳ Reiniciando o AutoXS…</strong>
+  <p class="tarefa" id="reinicio-estado">O computador está fechando e abrindo tudo de novo. Esta página volta sozinha; costuma levar até um minuto.</p>
+</div>
+
 <main id="app" hidden>
   <div id="tarefas"></div>
 
@@ -231,6 +236,7 @@ section:has(#p-materia:not([hidden])) #p-sozinho { display: none; }
 const $ = s => document.querySelector(s);
 let token = localStorage.getItem('autoxs-token') || '';
 let identificada = null;
+let reiniciando = false;
 const avisar = texto => { $('#aviso').textContent = texto || ''; };
 
 async function pedir(acao, corpo = {}) {
@@ -252,7 +258,7 @@ async function agir(botao, tarefa) {
   finally { botao.disabled = false; }
 }
 async function acompanhar() {
-  if ($('#app').hidden || document.hidden) return;
+  if ($('#app').hidden || document.hidden || reiniciando) return;
   try {
     const { tarefas, fila, claude, envioSozinho } = await pedir('estado');
     if (!$('#envio-sozinho').disabled) $('#envio-sozinho').checked = envioSozinho;
@@ -293,9 +299,33 @@ for (const botao of document.querySelectorAll('[data-pagina]')) botao.onclick = 
   agir(botao, async () => { await pedir('atualizar', { pagina:Number(botao.dataset.pagina) }); await acompanhar(); });
 };
 $('#reiniciar').onclick = e => {
-  if (!confirm('Reiniciar o AutoXS? As abas abertas no computador serão fechadas.')) return;
-  agir(e.target, async () => { await pedir('reiniciar'); avisar('Reiniciando… aguarde alguns segundos.'); });
+  if (!confirm('Reiniciar o AutoXS? Ele fecha por completo no computador e abre de novo. As matérias abertas lá, o que estiver em andamento e o texto desta página serão perdidos.')) return;
+  agir(e.target, async () => {
+    const { execucao } = await pedir('estado');
+    await pedir('reiniciar');
+    esperarReinicio(execucao);
+  });
 };
+// Espera o AutoXS novo responder e recarrega a página, que pode ter mudado também.
+function esperarReinicio(anterior) {
+  reiniciando = true;
+  const inicio = Date.now();
+  $('#app').hidden = true; $('#reinicio').hidden = false; avisar('');
+  const conferir = async () => {
+    try {
+      const resposta = await fetch('/api/estado', { method:'POST', body:'{}',
+        headers:{ 'Content-Type':'application/json', 'X-AutoXS':token }, signal:AbortSignal.timeout(5000) });
+      const { execucao } = await resposta.json();
+      if (resposta.status === 401 || (resposta.ok && execucao !== anterior)) {
+        sessionStorage.setItem('autoxs-reiniciado', '1');
+        return location.reload();
+      }
+    } catch { /* Ainda fechado: tenta de novo. */ }
+    if (Date.now() - inicio > 180000) $('#reinicio-estado').textContent = 'Está demorando mais que o normal. Confira se o AutoXS abriu no computador. Continuo tentando.';
+    setTimeout(conferir, 2000);
+  };
+  setTimeout(conferir, 2000);
+}
 $('#identificar').onclick = e => agir(e.target, async () => {
   const { campos } = await pedir('identificar', { texto:$('#texto').value });
   identificada = { id:crypto.randomUUID ? crypto.randomUUID() : 'celular-' + Date.now(), campos };
@@ -806,6 +836,7 @@ $('#r-enviar').onclick = () => executar('Mandando para o computador…', async (
 });
 
 mostrar(Boolean(token));
+if (sessionStorage.getItem('autoxs-reiniciado')) { sessionStorage.removeItem('autoxs-reiniciado'); avisar('✅ AutoXS reiniciado.'); }
 setInterval(acompanhar, 2000);
 acompanhar();
 </script>
