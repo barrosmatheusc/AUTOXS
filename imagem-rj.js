@@ -1,3 +1,4 @@
+const { legendaDoTitulo } = require('./legenda-ilustrativa');
 const geracoes = new WeakMap();
 const emAndamento = new WeakSet();
 
@@ -69,7 +70,7 @@ async function definirLegendaCreditosPadrao(aba) {
   return substituirTituloNaLegenda(aba, true);
 }
 
-async function substituirTituloNaLegenda(aba, definirPadrao = false) {
+async function substituirTituloNaLegenda(aba, definirPadrao = false, ilustrativa = false) {
   if (emAndamento.has(aba)) throw new Error('Aguarde a operação da imagem terminar.');
   emAndamento.add(aba);
   try {
@@ -77,7 +78,7 @@ async function substituirTituloNaLegenda(aba, definirPadrao = false) {
     if (await campo.count() !== 1) throw new Error('Título da matéria não identificado.');
     const titulo = await campo.inputValue();
     if (!titulo.trim()) throw new Error('Preencha o título da matéria antes de copiar para a legenda.');
-    await preencherLegendaGerada(aba, titulo, definirPadrao);
+    await preencherLegendaGerada(aba, legendaDoTitulo(titulo, ilustrativa), definirPadrao);
   } finally {
     emAndamento.delete(aba);
   }

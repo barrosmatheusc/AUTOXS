@@ -119,6 +119,7 @@ section:has(#p-materia:not([hidden])) #p-sozinho { display: none; }
       <button class="sec" type="button" id="n-banco">Pesquisar no banco de imagens</button>
       <button class="sec" type="button" id="n-celular">Usar foto do celular</button>
       <button class="sec" type="button" id="n-tirar" hidden>Remover foto</button>
+      <label class="opcao" id="n-marca" hidden><input type="checkbox" id="n-ilustrativa"> Imagem ilustrativa</label>
       <input id="foto" type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
       <button id="preencher">Preencher no computador</button>
     </form>
@@ -152,6 +153,7 @@ section:has(#p-materia:not([hidden])) #p-sozinho { display: none; }
 
       <div data-passo="foto">
         <button class="sec" type="button" id="fotos-claude" hidden>Pedir para o Claude escolher</button>
+        <label class="opcao" id="fotos-marca"><input type="checkbox" id="fotos-ilustrativa"> Usar como imagem ilustrativa</label>
         <button class="sec" type="button" id="fotos-enviar">Enviar foto do celular</button>
         <input id="fotos-arquivo" type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
         <p class="dica">Toque nas palavras para montar a busca, na ordem que quiser.</p>
@@ -190,6 +192,7 @@ section:has(#p-materia:not([hidden])) #p-sozinho { display: none; }
         <label for="e-autor">Autor</label><input id="e-autor">
         <div id="e-dados-foto">
           <label for="e-legenda">Legenda da foto</label><textarea id="e-legenda" rows="3"></textarea>
+          <label class="opcao"><input type="checkbox" id="e-ilustrativa"> Imagem ilustrativa</label>
           <label for="e-credito">Crédito da foto</label><input id="e-credito">
         </div>
         <label for="e-redacao">Redação (ao alterar, a formatação especial do texto é refeita)</label><textarea id="e-redacao" rows="12"></textarea>
@@ -383,7 +386,7 @@ $('#revisao').onsubmit = e => {
     for (const chave of ['categoria','chapeu','titulo','bigode','autor','redacao']) campos[chave] = $('#' + chave).value;
     const texto = $('#texto').value;
     await pedir('preencher', { id:identificada.id, campos, foto:await lerFoto($('#foto').files[0]),
-      fotoBanco:fotoDoBanco && { id:fotoDoBanco.id, nome:fotoDoBanco.nome } });
+      fotoBanco:fotoDoBanco && { id:fotoDoBanco.id, nome:fotoDoBanco.nome }, ilustrativa:$('#n-ilustrativa').checked });
     textoPreenchido = texto;
     scrollTo(0, 0); // o andamento e o botão de enviar ficam no alto
     await acompanhar();
@@ -400,7 +403,8 @@ function usarFotoNova(foto, arquivo) {
   $('#n-foto-imagem').hidden = !imagem;
   if (imagem) $('#n-foto-imagem').src = imagem; else $('#n-foto-imagem').removeAttribute('src');
   $('#n-foto-nome').textContent = foto?.nome || arquivo?.name || '';
-  $('#n-foto').hidden = $('#n-tirar').hidden = !foto && !arquivo;
+  $('#n-ilustrativa').checked = false; // cada foto começa sem a marca
+  $('#n-foto').hidden = $('#n-tirar').hidden = $('#n-marca').hidden = !foto && !arquivo;
 }
 $('#n-celular').onclick = () => $('#foto').click();
 $('#foto').onchange = () => { const arquivo = $('#foto').files[0]; if (arquivo) usarFotoNova(null, arquivo); };
@@ -762,7 +766,9 @@ function fecharBuscaNova() {
   for (const parte of $('[data-aba=materia]').children) parte.hidden = parte.dataset.antes === '1';
 }
 $('#n-voltar').onclick = () => { fecharBuscaNova(); $('#n-banco').scrollIntoView({ block:'center' }); };
-function abrirFotos() { passo('foto'); desenharPalavras(); return buscar(); }
+function abrirFotos() {
+  $('#fotos-ilustrativa').checked = false; $('#fotos-marca').hidden = fotoNova; // a Nova matéria tem a própria caixa
+  passo('foto'); desenharPalavras(); return buscar(); }
 function pesquisar(termo) {
   buscaSeguinte = trabalhando ? { id:atual, termo } : null;
   if (trabalhando) return estado('Vou pesquisar assim que a busca atual terminar…');
@@ -786,7 +792,7 @@ async function buscar(termo, inicio = 0) {
     const legenda = document.createElement('span'); legenda.className = 'legenda'; legenda.textContent = foto.nome;
     botao.append(imagem, legenda);
     botao.onclick = () => fotoNova ? (usarFotoNova(foto), $('#n-voltar').click()) : executar('Mandando para o computador…', async () => {
-      await pedir('escolherFoto', { id:atual, fotoId:foto.id, nome:foto.nome });
+      await pedir('escolherFoto', { id:atual, fotoId:foto.id, nome:foto.nome, ilustrativa:$('#fotos-ilustrativa').checked });
       await depoisDaFoto();
     });
     return botao;
@@ -816,7 +822,7 @@ $('#fotos-arquivo').onchange = () => {
   if (!arquivo) return;
   executar('Mandando a foto para o computador…', async () => {
     try {
-      await pedir('enviarFoto', { id:atual, foto:await lerFoto(arquivo) });
+      await pedir('enviarFoto', { id:atual, foto:await lerFoto(arquivo), ilustrativa:$('#fotos-ilustrativa').checked });
       await depoisDaFoto();
     } finally { $('#fotos-arquivo').value = ''; }
   });
@@ -840,7 +846,16 @@ $('#r-revisar').onclick = () => {
   for (const nome of ['chapeu', 'titulo', 'bigode', 'autor', 'redacao']) $('#e-' + nome).value = dados[nome];
   $('#e-dados-foto').hidden = !dados.dadosFoto;
   for (const nome of ['legenda', 'credito']) $('#e-' + nome).value = dados.dadosFoto?.[nome] || '';
+  marcarIlustrativa();
   passo('revisar'); estado('');
+};
+// A caixa e o fim da legenda andam juntos.
+const MARCA_ILUSTRATIVA = /\s*\(\s*imagem ilustrativa\s*\)\s*$/i;
+const marcarIlustrativa = () => { $('#e-ilustrativa').checked = MARCA_ILUSTRATIVA.test($('#e-legenda').value); };
+$('#e-legenda').oninput = marcarIlustrativa;
+$('#e-ilustrativa').onchange = e => {
+  const legenda = $('#e-legenda').value.replace(MARCA_ILUSTRATIVA, '').trim() || $('#e-titulo').value.trim();
+  $('#e-legenda').value = e.target.checked ? legenda + ' (imagem ilustrativa)' : legenda;
 };
 document.querySelector('[data-passo=revisar]').onsubmit = e => {
   e.preventDefault();

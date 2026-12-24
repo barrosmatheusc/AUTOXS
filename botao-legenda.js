@@ -10,11 +10,16 @@ async function instalarBotaoLegenda(aba) {
     if (frame !== aba.mainFrame()) return { ok: false, mensagem: 'Abra a edição da matéria.' };
     const url = new URL(frame.url());
     if (url.origin !== 'https://redacao.tribunaweb.com.br' || !/^\/news\/(?:add\/?|edit\/[^/]+)$/.test(url.pathname)) return { ok: false, mensagem: 'Abra a edição da matéria.' };
-    if (!['titulo', 'padrao'].includes(acao)) return { ok: false, mensagem: 'Escolha uma das ações da legenda.' };
+    if (!['titulo', 'padrao', 'ilustrativa'].includes(acao)) return { ok: false, mensagem: 'Escolha uma das ações da legenda.' };
     try {
       if (acao === 'padrao') {
         await definirLegendaCreditosPadrao(aba);
         return { ok: true, mensagem: 'Título aplicado na legenda. Legenda e créditos definidos como padrão da imagem.' };
+      }
+      if (acao === 'ilustrativa') {
+        // Nunca vira padrão: a mesma foto pode ser do fato em outra matéria.
+        await substituirTituloNaLegenda(aba, false, true);
+        return { ok: true, mensagem: 'Legenda: título com (imagem ilustrativa). A opção de padrão ficou desmarcada.' };
       }
       await substituirTituloNaLegenda(aba);
       return { ok: true, mensagem: 'Título aplicado na legenda. A opção de padrão ficou desmarcada.' };
@@ -65,23 +70,28 @@ async function instalarBotaoLegenda(aba) {
       padrao.dataset.autoxsLegenda = 'true'; padrao.textContent = 'Subs. Título/Tornar Padrão legendas';
       padrao.title = 'Substituir a legenda pelo título da matéria e tornar legenda e créditos padrão da imagem';
       padrao.style.cssText = 'cursor:pointer;border:1px solid #b7791f;border-radius:6px;padding:5px 8px;background:#ffe0a3;color:#4a2a00;font:600 12px Segoe UI;max-width:100%';
+      const ilustrativa = document.createElement('button'); ilustrativa.type = 'button';
+      ilustrativa.dataset.autoxsLegenda = 'true'; ilustrativa.textContent = 'Imagem ilustrativa';
+      ilustrativa.title = 'Usar o título na legenda, com (imagem ilustrativa) no fim';
+      ilustrativa.style.cssText = 'cursor:pointer;border:1px solid #4a6f9c;border-radius:6px;padding:5px 8px;background:#cfe3ff;color:#12305a;font:600 12px Segoe UI;max-width:100%';
       const aviso = document.createElement('span'); aviso.setAttribute('role', 'note');
       aviso.style.cssText = 'position:absolute;top:100%;left:0;margin-top:4px;width:280px;max-width:70vw;padding:8px;border-radius:6px;background:#183b29;color:#fff;font:12px/1.4 Segoe UI;overflow-wrap:anywhere;pointer-events:none';
       aviso.hidden = true;
       const executarAcao = async (evento, acao) => {
         evento.preventDefault(); evento.stopPropagation();
         if (ocupado) return;
-        ocupado = true; botao.disabled = true; padrao.disabled = true; aviso.hidden = false;
+        ocupado = true; botao.disabled = true; padrao.disabled = true; ilustrativa.disabled = true; aviso.hidden = false;
         aviso.textContent = acao === 'padrao' ? 'Aplicando o título na legenda e definindo legenda e créditos como padrão…' : 'Alterando a legenda…';
         try {
           const resultado = await window.__autoxsTituloNaLegenda(acao);
           aviso.textContent = resultado.mensagem;
         } catch { aviso.textContent = 'Não foi possível concluir. Confira a legenda na janela do site.'; }
-        finally { ocupado = false; botao.disabled = false; padrao.disabled = false; }
+        finally { ocupado = false; botao.disabled = false; padrao.disabled = false; ilustrativa.disabled = false; }
       };
       botao.addEventListener('click', evento => executarAcao(evento, 'titulo'));
       padrao.addEventListener('click', evento => executarAcao(evento, 'padrao'));
-      grupo.append(botao, padrao, aviso); document.body.appendChild(grupo); posicionar(grupo);
+      ilustrativa.addEventListener('click', evento => executarAcao(evento, 'ilustrativa'));
+      grupo.append(botao, padrao, ilustrativa, aviso); document.body.appendChild(grupo); posicionar(grupo);
     }
     window.__autoxsAtualizarBotaoLegenda = atualizar;
     window.setInterval(atualizar, 800);

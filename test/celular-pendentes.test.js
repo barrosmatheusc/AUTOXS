@@ -216,7 +216,7 @@ test('nova matéria preenchida pode ser enviada ou revisada na mesma tela', asyn
   const aba = await contexto.newPage();
   const pasta = await fs.mkdtemp(path.join(os.tmpdir(), 'autoxs-nova-')); t.after(() => fs.rm(pasta, { recursive:true, force:true }));
   let liberar, falhar = false, envios = 0;
-  const fotosPedidas = [];
+  const fotosPedidas = [], legendas = [];
   const controle = criarControleCelular({ arquivo:path.join(pasta, 'c.json'), porta:0, endereco:'127.0.0.1', pastaFotos:pasta, soTailscale:false,
     abas:() => [aba], origens:['http://manual.test'], atualizar:async () => ({}), compartilhamento:{}, reiniciar:() => {},
     seletorFotos:criarSeletorFotosCms({ garantirLogin:async () => true, criarAba:async () => {
@@ -224,8 +224,8 @@ test('nova matéria preenchida pode ser enviada ou revisada na mesma tela', asyn
       await consulta.route('https://redacao.tribunaweb.com.br/**', rota => rota.fulfill({ contentType:'text/html', body:paginaSemFoto('') }));
       return consulta;
     } }),
-    enviar:Object.assign(async ({ aoAbrir, fotoBanco, fotoCaminho }) => {
-      fotosPedidas.push([fotoBanco, fotoCaminho]);
+    enviar:Object.assign(async ({ aoAbrir, fotoBanco, fotoCaminho, campos }) => {
+      fotosPedidas.push([fotoBanco, fotoCaminho]); legendas.push(campos.legendaImagem || '');
       aoAbrir(aba);
       await aba.goto('http://manual.test/news/add');
       await new Promise(pronto => { liberar = pronto; });
@@ -253,6 +253,7 @@ test('nova matéria preenchida pode ser enviada ou revisada na mesma tela', asyn
       await celular.locator('#palavras-titulo button').first().waitFor();
       await celular.locator('#fotos-grade button').click();
       await celular.locator('#n-foto-nome').getByText('foto7.jpg').waitFor();
+      await celular.locator('#n-ilustrativa').check();
     }
     await celular.locator('#preencher').click();
     while (!liberar) await new Promise(r => setTimeout(r, 50));
@@ -284,6 +285,7 @@ test('nova matéria preenchida pode ser enviada ou revisada na mesma tela', asyn
   await celular.locator('[data-ir=materia]').click();
   falhar = true; await preencher();
   assert.deepEqual(fotosPedidas[1], [undefined, undefined], 'a foto da anterior não passa para a próxima');
+  assert.deepEqual(legendas, ['Ifal abre vagas (imagem ilustrativa)', ''], 'nem a marca de ilustrativa');
   liberar();
   await celular.getByText('O site caiu.').waitFor();
   await celular.locator('[data-ir=pendentes]').click();

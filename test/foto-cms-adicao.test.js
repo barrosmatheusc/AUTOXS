@@ -12,6 +12,7 @@ test('identidade do upload e regras editoriais de legenda/crédito são determin
     {legenda:'Legenda',credito:'Crédito',preservarCredito:false,atualizarGlobal:false});
   assert.deepEqual(metadadosPlanejados({tipoRadar:'clima',titulo:'Previsão',legendaImagem:'Outra',creditoImagem:''}),
     {legenda:'Previsão',credito:null,preservarCredito:true,atualizarGlobal:false});
+  assert.equal(metadadosPlanejados({tipoRadar:'clima',titulo:'Previsão',legendaImagem:'Previsão (imagem ilustrativa)'}).legenda,'Previsão (imagem ilustrativa)');
   assert.deepEqual(metadadosInformados({legendaImagem:'Legenda recebida',creditoImagem:''}),
     {legenda:'Legenda recebida',credito:null,preservarLegenda:false,preservarCredito:true,atualizarGlobal:true});
   assert.deepEqual(metadadosInformados({legendaImagem:'',creditoImagem:'João/Assessoria'}),

@@ -1,6 +1,7 @@
 // Banco de imagens no celular: miniaturas e um toque para escolher. A legenda
 // passa a ser o título da matéria, só nesta matéria; o padrão da foto no banco
 // e o crédito existente não mudam.
+const { legendaDoTitulo } = require('./legenda-ilustrativa');
 const { listarFotosAcervo, enviarESelecionar, selecionarPorId, abrirAcervo, editarMetadadosLocais, lerDadosFoto } = require('./foto-cms-adicao');
 const { extrairTermoBusca } = require('./termo-busca');
 const { criarMiniaturas } = require('./celular-imagem');
@@ -46,20 +47,17 @@ async function escolherFoto(aba, { fotoId, nome, credito, ilustrativa = false } 
 }
 
 // Envia ao banco de imagens uma foto do celular e já a usa nesta matéria.
-async function enviarFoto(aba, { caminho, credito } = {}) {
+async function enviarFoto(aba, { caminho, credito, ilustrativa = false } = {}) {
   const titulo = await lerTitulo(aba);
   if (!titulo) throw new Error('Essa aba não tem uma matéria com título.');
   const envio = await enviarESelecionar(aba, caminho);
   if (!envio.ok) throw new Error(envio.mensagem);
-  return porLegenda(aba, titulo, credito);
+  return porLegenda(aba, legendaDoTitulo(titulo, ilustrativa), credito);
 }
-
-// O leitor precisa saber quando a foto não é do fato noticiado.
-const legendaDoTitulo = (titulo, ilustrativa) => ilustrativa ? `${titulo} (imagem ilustrativa)` : titulo;
 
 async function porLegenda(aba, legenda, credito) {
   const edicao = await editarMetadadosLocais(aba, { legenda, credito:credito || null, atualizarGlobal:false });
   return { legenda:edicao.ok ? legenda : '', aviso:edicao.ok ? '' : 'Foto escolhida, mas confira a legenda: ' + edicao.mensagem };
 }
 
-module.exports = { buscarFotos, escolherFoto, enviarFoto, lerTitulo, lerDadosFoto, legendaDoTitulo };
+module.exports = { buscarFotos, escolherFoto, enviarFoto, lerTitulo, lerDadosFoto };

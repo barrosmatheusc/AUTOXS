@@ -1,7 +1,8 @@
 // Matérias pendentes no celular: só o que falta (foto, depois chapéu), o resumo
 // e o envio. Trabalha nas abas do site que já estão abertas no computador.
 const { createHash } = require('node:crypto');
-const { buscarFotos, escolherFoto, enviarFoto, lerTitulo, lerDadosFoto, legendaDoTitulo } = require('./celular-fotos');
+const { buscarFotos, escolherFoto, enviarFoto, lerTitulo, lerDadosFoto } = require('./celular-fotos');
+const { ehIlustrativa, legendaDoTitulo } = require('./legenda-ilustrativa');
 const { escolherComClaude, possiveisRepetidas } = require('./escolha-claude');
 const { lerImageId, editarMetadadosLocais } = require('./foto-cms-adicao');
 const { criarMiniaturas, urlDaImagem } = require('./celular-imagem');
@@ -235,15 +236,15 @@ function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS, es
       abertasEm.set(id, Date.now());
       return buscarFotos(aba, { termo, inicio });
     }),
-    escolherFoto:({ id, fotoId, nome }) => usar(id, async aba => {
+    escolherFoto:({ id, fotoId, nome, ilustrativa }) => usar(id, async aba => {
       const titulo = await lerTitulo(aba);
-      const resultado = await escolherFoto(aba, { fotoId, nome, credito:creditos.get(titulo) });
+      const resultado = await escolherFoto(aba, { fotoId, nome, ilustrativa:ilustrativa === true, credito:creditos.get(titulo) });
       comFotoDoCelular.add(aba); escolhas.delete(aba);
-      lembrarFoto(id, { titulo, redacao:await lerRedacao(aba) }, { id:String(fotoId), nome }, false);
+      lembrarFoto(id, { titulo, redacao:await lerRedacao(aba) }, { id:String(fotoId), nome }, ilustrativa === true);
       return resultado;
     }),
-    enviarFoto:({ id, caminho }) => usar(id, async aba => {
-      const resultado = await enviarFoto(aba, { caminho, credito:creditos.get(await lerTitulo(aba)) });
+    enviarFoto:({ id, caminho, ilustrativa }) => usar(id, async aba => {
+      const resultado = await enviarFoto(aba, { caminho, ilustrativa:ilustrativa === true, credito:creditos.get(await lerTitulo(aba)) });
       comFotoDoCelular.add(aba); escolhas.delete(aba); usadas.delete(id);
       return resultado;
     }),
@@ -265,11 +266,13 @@ function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS, es
       const titulo = await lerCampo(aba, CAMPOS.titulo);
       const seguirTitulo = comFotoDoCelular.has(aba) && titulo && titulo !== antes.titulo;
       // Legenda e crédito só chegam aqui quando foram alterados na revisão.
-      let legenda = campos.legenda?.trim() || (seguirTitulo ? legendaDoTitulo(titulo, (await escolhaAtual(aba))?.ilustrativa) : null);
+      let legenda = campos.legenda?.trim() || null;
       let credito = campos.credito?.trim() || null;
-      if (legenda || credito) {
+      if (legenda || credito || seguirTitulo) {
         // Regrava os dois: a janela pode abrir ainda vazia e apagar o que não mudou.
         const atuais = legenda && credito ? null : await lerDadosFoto(aba);
+        // A marca de imagem ilustrativa continua, venha do Claude ou da pessoa.
+        if (!legenda && seguirTitulo) legenda = legendaDoTitulo(titulo, ehIlustrativa(atuais?.legenda) || (await escolhaAtual(aba))?.ilustrativa);
         legenda ||= atuais?.legenda || null;
         credito ||= atuais?.credito || null;
         const edicao = await editarMetadadosLocais(aba, { legenda, credito, atualizarGlobal:false });

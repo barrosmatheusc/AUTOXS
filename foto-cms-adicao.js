@@ -1,3 +1,4 @@
+const { ehIlustrativa, legendaDoTitulo } = require('./legenda-ilustrativa');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { buscarFotoLocal } = require('./foto-local');
@@ -265,7 +266,7 @@ async function enviarESelecionar(aba, caminhoLocal) {
 
 function metadadosPlanejados(campos) {
   const clima=campos.tipoRadar==='clima';
-  return { legenda:clima ? String(campos.titulo||'').trim() : String(campos.legendaImagem||campos.titulo||'').trim(),
+  return { legenda:clima ? legendaDoTitulo(String(campos.titulo||'').trim(),ehIlustrativa(campos.legendaImagem)) : String(campos.legendaImagem||campos.titulo||'').trim(),
     credito:String(campos.creditoImagem||'').trim() || null, preservarCredito:!String(campos.creditoImagem||'').trim(), atualizarGlobal:false };
 }
 

@@ -7,6 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { randomUUID, randomBytes } = require('node:crypto');
 const { criarAcesso, criarCredencial } = require('./celular-acesso');
+const { legendaDoTitulo } = require('./legenda-ilustrativa');
 const { criarPendentes, mensagemSimples } = require('./celular-pendentes');
 const { buscarFotos } = require('./celular-fotos');
 const { identificarMateria } = require('./identificar-materia');
@@ -156,9 +157,11 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
       if (!String(titulo || '').trim()) throw new Error('Preencha o título antes de pesquisar a foto.');
       return seletorFotos.usar(aba => buscarFotos(aba, { titulo, termo, inicio }));
     },
-    async preencher({ id, campos, foto, fotoBanco }) {
+    async preencher({ id, campos, foto, fotoBanco, ilustrativa }) {
       if (fotoBanco && !/^\d+$/.test(String(fotoBanco.id))) throw new Error('Escolha a foto do banco outra vez.');
       const fotoCaminho = await guardarFoto(foto, pastaFotos);
+      if (ilustrativa === true && (fotoCaminho || fotoBanco))
+        campos = { ...campos, legendaImagem:legendaDoTitulo(String(campos?.legendaImagem || '').trim() || campos?.titulo, true) };
       iniciarTarefa('preencher', `Preencher: ${String(campos?.titulo || 'matéria').slice(0, 80)}`, async progresso => {
         tarefas.preencher.pedido = id;
         pendentes.lembrarCredito(campos?.titulo, campos?.creditoImagem);
@@ -188,10 +191,10 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
     async materia(pedido) { livre(); return pendentes.materia(pedido); },
     async fotos(pedido) { livre(); return pendentes.fotos(pedido); },
     async escolherFoto(pedido) { livre(); return pendentes.enfileirar('escolherFoto', pedido); },
-    async enviarFoto({ id, foto }) {
+    async enviarFoto({ id, foto, ilustrativa }) {
       livre();
       if (!foto) throw new Error('Escolha uma foto do celular.');
-      return pendentes.enfileirar('enviarFoto', { id, caminho:await guardarFoto(foto, pastaFotos) });
+      return pendentes.enfileirar('enviarFoto', { id, ilustrativa, caminho:await guardarFoto(foto, pastaFotos) });
     },
     async salvar(pedido) { livre(); return pendentes.salvar(pedido); },
     // O chapéu entra na fila atrás da foto; a revisão continua na hora.
