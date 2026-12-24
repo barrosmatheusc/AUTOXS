@@ -35,6 +35,7 @@ button:disabled { background: #608871; color: #e9f2ed; cursor: wait; }
 .compartilhar:hover:not(:disabled) { background: #315043; }
 .geradores { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; margin-bottom: 20px; }
 .geradores .compartilhar { margin: 0; padding: 14px 10px; font-size: 15px; }
+#abrir-site { grid-column: 1 / -1; }
 #status { min-height: 24px; color: #a9c4b5; line-height: 1.5; font-size: 14px; margin: 0; }
 #materia { color: #e2ece6; font-size: 14px; line-height: 1.5; margin: 8px 0 0; overflow-wrap: anywhere; }
 #motivo-pendencia { color: #ffe0a1; font-size: 13px; line-height: 1.5; margin: 8px 0 0; overflow-wrap: anywhere; }
@@ -164,7 +165,7 @@ footer { color: #91a79b; font-size: 13px; line-height: 1.65; padding: 22px 12px 
     <button id="atualizar" type="button" aria-haspopup="dialog">Atualizar</button>
     <button id="adicionar" class="adicionar" type="button">Adicionar matérias</button>
     <button id="compartilhar" class="compartilhar" type="button">Links de matérias</button>
-    <div class="geradores"><button id="gerador-artes" class="compartilhar" type="button">Gerador de Artes</button><button id="gerador-videos" class="compartilhar" type="button">Download e Transcrição</button></div>
+    <div class="geradores"><button id="gerador-artes" class="compartilhar" type="button">Gerador de Artes</button><button id="gerador-videos" class="compartilhar" type="button">Download e Transcrição</button><button id="abrir-site" class="compartilhar" type="button" title="Página inicial do painel interno do site">Abrir painel do site</button></div>
     <div aria-live="polite" role="status"><p id="status">A conferência começa quando você clicar.</p><p id="materia"></p><p id="motivo-pendencia" hidden></p></div>
     <div id="claude-andamento" class="claude-andamento" hidden>
       <span class="claude-pontos" aria-hidden="true"><i></i><i></i><i></i></span>
@@ -360,6 +361,18 @@ botaoGeradorVideos.addEventListener('click', async () => {
   } catch (erro) {
     document.querySelector('#status').textContent = erro.message || 'Não foi possível abrir Download e Transcrição.';
   } finally { botaoGeradorVideos.disabled = false; }
+});
+const botaoSite = document.querySelector('#abrir-site');
+botaoSite.addEventListener('click', async () => {
+  if (botaoSite.disabled) return;
+  botaoSite.disabled = true;
+  botaoSite.textContent = 'Abrindo o site…';
+  try {
+    const resposta = await window.abrirPainelSite();
+    if (!resposta.ok) throw new Error(resposta.mensagem);
+  } catch (erro) {
+    document.querySelector('#status').textContent = erro.message || 'Não foi possível abrir o painel do site.';
+  } finally { botaoSite.disabled = false; botaoSite.textContent = 'Abrir painel do site'; }
 });
 botaoGeradorArtes.addEventListener('click', async () => {
   if (botaoGeradorArtes.disabled) return;

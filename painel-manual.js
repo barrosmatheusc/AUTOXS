@@ -15,7 +15,7 @@ const { identificarInstalacao } = require('./instalacao-autoxs');
 const { salvarExportacao } = require('./dados-transferencia-arquivo');
 const { carregarIntegracaoLocal } = require('./integracao-local');
 
-async function criarPainelManual(context, atualizar, enviarAoSite, janelaAdicao = criarGrupoJanelas(context), historico = null, compartilhamentoExterno = null, buscadorLinks = null, geradorMateriasExterno = null, processadorVideosExterno = null, integracaoLocal = carregarIntegracaoLocal(), seletorFotosCms = null, controleCelular = null) {
+async function criarPainelManual(context, atualizar, enviarAoSite, janelaAdicao = criarGrupoJanelas(context), historico = null, compartilhamentoExterno = null, buscadorLinks = null, geradorMateriasExterno = null, processadorVideosExterno = null, integracaoLocal = carregarIntegracaoLocal(), seletorFotosCms = null, controleCelular = null, abrirPainelSite = null) {
   const painel = context.pages().find(p => p.url() === 'about:blank') || await context.newPage();
   const url = pathToFileURL(path.join(__dirname, 'painel-manual.html')).href;
   const urlAdicao = pathToFileURL(path.join(__dirname, 'adicionar-painel.html')).href;
@@ -283,6 +283,14 @@ async function criarPainelManual(context, atualizar, enviarAoSite, janelaAdicao 
       await compartilhamento.abrir();
       return {ok:true};
     } catch (erro) { return {ok:false,mensagem:erro.message || 'Não foi possível abrir as matérias para compartilhamento.'}; }
+  });
+  await painel.exposeBinding('abrirPainelSite', async ({ frame }) => {
+    if (frame !== painel.mainFrame() || frame.url() !== url) return {ok:false,mensagem:'Abra o painel inicial.'};
+    try {
+      if (!abrirPainelSite) throw new Error('O painel do site não está disponível nesta janela.');
+      await abrirPainelSite();
+      return {ok:true};
+    } catch (erro) { return {ok:false,mensagem:erro.message || 'Não foi possível abrir o painel do site.'}; }
   });
   await painel.exposeBinding('abrirGeradorArtes', async ({ frame }) => {
     if (frame !== painel.mainFrame() || frame.url() !== url) return {ok:false,mensagem:'Abra o painel inicial.'};

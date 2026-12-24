@@ -1,6 +1,7 @@
 const path = require('node:path');
 const { extrairTermoBusca } = require('./termo-busca');
 const { criarPainelManual } = require('./painel-manual');
+const { criarPainelSite } = require('./painel-site');
 const { criarSessaoAtualizacaoDiscreta } = require('./sessao-atualizacao-discreta');
 const { criarGrupoJanelas } = require('./janelas-trabalho');
 const { confirmarSalvamento, acompanharEnvioManual } = require('./acompanhar-envio');
@@ -1534,7 +1535,8 @@ async function executar() {
     criarVideos:async informar => criarProcessadorVideos({ informar, pastaInicial:(await criarPreferenciasAutoXS().ler()).pastaVideos }) });
   context.on('close', () => { void controleCelular.encerrar(); });
   await criarPainelManual(context, atualizarMaterias, envioAoSite,
-  janelaAdicao, historico, compartilhamento, buscadorLinks, undefined, undefined, integracaoLocal, seletorFotosCms, controleCelular);
+  janelaAdicao, historico, compartilhamento, buscadorLinks, undefined, undefined, integracaoLocal, seletorFotosCms, controleCelular,
+  criarPainelSite({ criarAba:() => context.newPage(), garantirLogin }));
   await controleCelular.retomar()
     .then(situacao => { if (situacao.ativo) console.log('📱 Controle pelo celular ligado.'); })
     .catch(erro => console.warn('[AUTOXS] Controle pelo celular: ' + erro.message));
