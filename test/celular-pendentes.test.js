@@ -239,10 +239,24 @@ test('nova matéria preenchida pode ser enviada ou revisada na mesma tela', asyn
   await controle.definirAcesso({ usuario:'redacao', senha:'senha-de-teste-123' });
   const porta = new URL((await controle.ligar()).enderecos[0].url).port;
   const celular = await navegador.newPage({ viewport:{ width:390, height:800 } });
-  celular.on('dialog', d => d.accept());
+  let aceitar = true; const perguntas = [];
+  celular.on('dialog', d => { perguntas.push(d.message()); return aceitar ? d.accept() : d.dismiss(); });
   await celular.goto(`http://127.0.0.1:${porta}/`);
   await celular.locator('#usuario').fill('redacao'); await celular.locator('#senha').fill('senha-de-teste-123'); await celular.keyboard.press('Enter');
   await celular.locator('[data-ir=materia]').click();
+  // Sair antes de preencher: "Cancelar" mantém tudo; confirmar limpa a tela.
+  await celular.locator('#texto').fill('EDUCAÇÃO\n\nNão quero esta\n\nTexto da matéria com as informações.');
+  await celular.locator('#identificar').click();
+  await celular.locator('#foto').setInputFiles({ name:'velha.png', mimeType:'image/png', buffer:Buffer.from('x') });
+  aceitar = false; await celular.locator('#n-sair').click();
+  assert.match(await celular.locator('#texto').inputValue(), /Não quero esta/);
+  aceitar = true; await celular.locator('#n-sair').click();
+  await celular.getByText('Matéria descartada.').waitFor();
+  assert.equal(await celular.locator('#texto').inputValue(), '');
+  assert.equal(await celular.locator('#foto').inputValue(), '');
+  assert.equal(await celular.locator('#revisao').isVisible(), false);
+  assert.equal(fotosPedidas.length, 0, 'nada foi para o computador');
+  assert.doesNotMatch(perguntas.at(-1), /Pendentes/);
   const preencher = async comBanco => {
     liberar = null;
     await celular.locator('#texto').fill('EDUCAÇÃO\n\nIfal abre vagas\n\nTexto da matéria com as informações.');
@@ -291,6 +305,23 @@ test('nova matéria preenchida pode ser enviada ou revisada na mesma tela', asyn
   await celular.locator('[data-ir=pendentes]').click();
   await celular.locator('#p-lista').getByText('O preenchimento não terminou').waitFor({ timeout:15000 });
   assert.equal(await celular.getByRole('button', { name:'Enviar ao site' }).filter({ visible:true }).count(), 0);
+  assert.equal(envios, 1);
+  // Sair depois de preencher: some da Nova matéria, mas continua em Pendentes.
+  await celular.locator('[data-ir=materia]').click();
+  falhar = false; await preencher();
+  liberar();
+  await botao.waitFor({ timeout:15000 });
+  await celular.locator('#n-sair').click();
+  assert.match(perguntas.at(-1), /Pendentes/);
+  await botao.waitFor({ state:'detached' });
+  await celular.locator('#tarefas').getByText('Preencher:').waitFor({ state:'detached' });
+  await celular.reload();
+  await celular.locator('[data-ir=materia]').click();
+  await celular.waitForTimeout(3000);
+  assert.equal(await botao.count(), 0, 'não volta ao recarregar a página');
+  assert.equal(await celular.locator('#revisao').isVisible(), false);
+  await celular.locator('[data-ir=pendentes]').click();
+  await celular.locator('#p-lista').getByText('Ifal abre vagas').waitFor({ timeout:15000 });
   assert.equal(envios, 1);
 });
 

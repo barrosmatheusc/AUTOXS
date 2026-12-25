@@ -153,6 +153,7 @@ section:has(#p-materia:not([hidden])) #p-sozinho { display: none; }
       <label class="opcao" id="n-marca" hidden><input type="checkbox" id="n-ilustrativa"> Imagem ilustrativa</label>
       <input id="foto" type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
       <button id="preencher">Preencher no computador</button>
+      <button class="sec" type="button" id="n-sair">← Sair desta matéria</button>
     </form>
     <div id="n-busca" hidden>
       <button class="sec" type="button" id="n-voltar">← Voltar para a matéria</button>
@@ -328,7 +329,7 @@ async function acompanhar() {
     mostrarVideo(tarefas.video);
     // A fila andou: atualiza a lista sem tirar a pessoa de onde está.
     if (fila !== filaVista) { filaVista = fila; if (atual === null && !$('[data-aba=pendentes]').hidden) listarPendentes(true); }
-    $('#tarefas').replaceChildren(...Object.values(tarefas).filter(Boolean).map(t => {
+    $('#tarefas').replaceChildren(...Object.values(tarefas).filter(t => t && !foiDispensada(t)).map(t => {
       const caixa = document.createElement('div'); caixa.className = 'cartao tarefa';
       if (t.ok === false) caixa.dataset.ok = 'false';
       const nome = document.createElement('strong'); nome.textContent = (t.ocupada ? '⏳ ' : t.ok ? '✅ ' : '⚠️ ') + t.rotulo;
@@ -461,9 +462,28 @@ $('#n-tirar').onclick = () => usarFotoNova(null);
 // Enviada: deixa a tela livre, a não ser que já haja outra matéria nela.
 function limparNova(pedido) {
   if (!identificada || identificada.id !== pedido || $('#texto').value !== textoPreenchido) return;
+  esvaziarNova();
+}
+function esvaziarNova() {
   fecharBuscaNova(); identificada = null; textoPreenchido = '';
   $('#texto').value = ''; $('#revisao').reset(); $('#revisao').hidden = true; usarFotoNova(null);
 }
+// Desistiu: a tela fica livre. O que já foi para o computador continua em Pendentes.
+let dispensada = localStorage.getItem('autoxs-dispensada') || '';
+const foiDispensada = tarefa => !tarefa.ocupada && Boolean(tarefa.pedido) && tarefa.pedido === dispensada;
+$('#n-sair').onclick = () => {
+  if ($('#preencher').disabled || $('#identificar').disabled) return avisar('Aguarde um instante e toque de novo.');
+  const noComputador = Boolean(identificada) && preenchida?.pedido === identificada.id;
+  if (!confirm('Sair desta matéria? O texto e a foto que estão nesta tela serão apagados.' +
+    (noComputador ? ' Ela continua aberta no computador, em Pendentes.' : ''))) return;
+  if (noComputador) {
+    dispensada = identificada.id; localStorage.setItem('autoxs-dispensada', dispensada);
+    $('#m-pronta').replaceChildren();
+  }
+  esvaziarNova(); scrollTo(0, 0);
+  avisar(noComputador ? 'Pronto. A matéria continua aberta no computador, em Pendentes.' : 'Matéria descartada.');
+  acompanhar();
+};
 async function copiar(texto) {
   if (navigator.clipboard) return navigator.clipboard.writeText(texto);
   // A página é local (http): sem a API nova, copia pelo campo oculto.
@@ -681,7 +701,7 @@ let preenchidaVista = '', buscandoPreenchida = false, preenchida = null;
 async function mostrarPreenchida(tarefa, fila) {
   preenchida = tarefa;
   if (tarefa?.enviada) limparNova(tarefa.pedido);
-  const id = tarefa && !tarefa.ocupada && tarefa.materiaId;
+  const id = tarefa && !tarefa.ocupada && !foiDispensada(tarefa) && tarefa.materiaId;
   const vista = id ? id + '|' + fila : '';
   if (vista === preenchidaVista || buscandoPreenchida) return;
   if (!id) { preenchidaVista = ''; return $('#m-pronta').replaceChildren(); }
