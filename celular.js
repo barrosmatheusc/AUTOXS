@@ -164,7 +164,7 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
       if (fotoBanco && !/^\d+$/.test(String(fotoBanco.id))) throw new Error('Escolha a foto do banco outra vez.');
       const fotoCaminho = await guardarFoto(foto, pastaFotos);
       if (ilustrativa === true && (fotoCaminho || fotoBanco))
-        campos = { ...campos, legendaImagem:legendaDoTitulo(String(campos?.legendaImagem || '').trim() || campos?.titulo, true) };
+        campos = { ...campos, legendaImagem:legendaDoTitulo(String(campos?.titulo || '').trim() || campos?.legendaImagem || '', true) };
       iniciarTarefa('preencher', `Preencher: ${String(campos?.titulo || 'matéria').slice(0, 80)}`, async progresso => {
         tarefas.preencher.pedido = id;
         pendentes.lembrarCredito(campos?.titulo, campos?.creditoImagem);

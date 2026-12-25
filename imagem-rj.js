@@ -84,18 +84,18 @@ async function substituirTituloNaLegenda(aba, definirPadrao = false) {
   }
 }
 
-// Acrescenta a marca no fim da legenda que já está na foto; sem legenda, usa o título.
+// Troca a legenda pelo título da matéria com a marca no fim.
 async function marcarLegendaIlustrativa(aba) {
   if (emAndamento.has(aba)) throw new Error('Aguarde a operação da imagem terminar.');
   emAndamento.add(aba);
   try {
     const { modal, legenda } = await abrirEdicaoLegendaDestaque(aba);
-    // O site preenche a janela um pouco depois de abrir.
-    let atual = '';
-    for (let i = 0; i < 12 && !atual; i++) { if (i) await aba.waitForTimeout(250); atual = (await legenda.inputValue()).trim(); }
-    if (!atual) atual = (await aba.locator('input[name="title"], #inp_title').first().inputValue()).trim();
-    if (!atual) throw new Error('A foto está sem legenda e a matéria, sem título.');
-    const nova = legendaDoTitulo(atual, true);
+    // O site preenche a janela um pouco depois de abrir: escrever antes disso
+    // deixaria a legenda antiga voltar por cima.
+    for (let i = 0; i < 12 && !(await legenda.inputValue()).trim(); i++) await aba.waitForTimeout(250);
+    const titulo = (await aba.locator('input[name="title"], #inp_title').first().inputValue()).trim();
+    if (!titulo) throw new Error('A matéria está sem título.');
+    const nova = legendaDoTitulo(titulo, true);
     await legenda.fill(nova);
     await legenda.blur();
     if (await legenda.inputValue() !== nova) throw new Error('O site não aceitou a legenda completa.');

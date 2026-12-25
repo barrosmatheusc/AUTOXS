@@ -19,7 +19,7 @@ test('a marca entra uma vez só no fim da legenda', () => {
   assert.equal(ehIlustrativa('A imagem ilustrativa do livro'), false);
 });
 
-test('no computador, o botão põe a marca na legenda sem virar padrão da foto', async t => {
+test('no computador, o botão troca a legenda pelo título com a marca, sem virar padrão da foto', async t => {
   const contexto = await navegador.newContext({ viewport:{ width:1366, height:700 } }); t.after(() => contexto.close());
   const salvos = [];
   await contexto.route('https://redacao.tribunaweb.com.br/**', rota => {
@@ -36,12 +36,12 @@ test('no computador, o botão põe a marca na legenda sem virar padrão da foto'
   await aba.goto('https://redacao.tribunaweb.com.br/news/edit/1');
   await instalarBotaoLegenda(aba);
   await aba.getByRole('button', { name:'Imagem ilustrativa' }).click();
-  await aba.getByText('Legenda: Fachada do Ifal (imagem ilustrativa)').waitFor();
-  // Foto sem legenda usa o título.
-  await aba.evaluate(() => { window.legenda = ''; });
-  await aba.getByRole('button', { name:'Imagem ilustrativa' }).click();
   await aba.getByText('Legenda: Ifal abre vagas (imagem ilustrativa)').waitFor();
-  assert.deepEqual(salvos, [['Fachada do Ifal (imagem ilustrativa)', false], ['Ifal abre vagas (imagem ilustrativa)', false]]);
+  // Título corrigido depois, e foto sem legenda.
+  await aba.evaluate(() => { window.legenda = ''; document.querySelector('#inp_title').value = 'Ifal abre 200 vagas'; });
+  await aba.getByRole('button', { name:'Imagem ilustrativa' }).click();
+  await aba.getByText('Legenda: Ifal abre 200 vagas (imagem ilustrativa)').waitFor();
+  assert.deepEqual(salvos, [['Ifal abre vagas (imagem ilustrativa)', false], ['Ifal abre 200 vagas (imagem ilustrativa)', false]]);
   if (process.env.FOTO_BOTAO) await aba.screenshot({ path:process.env.FOTO_BOTAO });
   assert.equal(await aba.evaluate(() => Boolean(window.enviou)), false);
 });
@@ -90,6 +90,10 @@ test('no celular, a caixa marca a foto, segue o título novo e pode ser tirada n
   await celular.locator('#r-revisar').click();
   await celular.locator('#e-ilustrativa').uncheck();
   assert.equal(await celular.locator('#e-legenda').inputValue(), 'Juros caem de novo');
+  await celular.locator('#e-legenda').fill('Notas de real');
+  await celular.locator('#e-ilustrativa').check();
+  assert.equal(await celular.locator('#e-legenda').inputValue(), 'Juros caem de novo (imagem ilustrativa)');
+  await celular.locator('#e-ilustrativa').uncheck();
   await celular.getByRole('button', { name:'Salvar alterações' }).click();
   await celular.waitForFunction(() => !document.querySelector('[data-passo=resumo]').hidden && !/ilustrativa/.test(document.querySelector('#r-dados-foto').textContent), null, { timeout:15000 });
   assert.equal(await legenda.inputValue(), 'Juros caem de novo');

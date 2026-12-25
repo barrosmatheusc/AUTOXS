@@ -920,8 +920,9 @@ const MARCA_ILUSTRATIVA = /\s*\(\s*imagem ilustrativa\s*\)\s*$/i;
 const marcarIlustrativa = () => { $('#e-ilustrativa').checked = MARCA_ILUSTRATIVA.test($('#e-legenda').value); };
 $('#e-legenda').oninput = marcarIlustrativa;
 $('#e-ilustrativa').onchange = e => {
-  const legenda = $('#e-legenda').value.replace(MARCA_ILUSTRATIVA, '').trim() || $('#e-titulo').value.trim();
-  $('#e-legenda').value = e.target.checked ? legenda + ' (imagem ilustrativa)' : legenda;
+  // Marcar troca a legenda pelo título; desmarcar só tira a marca.
+  const titulo = $('#e-titulo').value.trim(), semMarca = texto => texto.replace(MARCA_ILUSTRATIVA, '').trim();
+  $('#e-legenda').value = e.target.checked && titulo ? semMarca(titulo) + ' (imagem ilustrativa)' : semMarca($('#e-legenda').value) || titulo;
 };
 document.querySelector('[data-passo=revisar]').onsubmit = e => {
   e.preventDefault();

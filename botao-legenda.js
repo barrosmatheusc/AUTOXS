@@ -71,7 +71,7 @@ async function instalarBotaoLegenda(aba) {
       padrao.style.cssText = 'cursor:pointer;border:1px solid #b7791f;border-radius:6px;padding:5px 8px;background:#ffe0a3;color:#4a2a00;font:600 12px Segoe UI;max-width:100%';
       const ilustrativa = document.createElement('button'); ilustrativa.type = 'button';
       ilustrativa.dataset.autoxsLegenda = 'true'; ilustrativa.textContent = 'Imagem ilustrativa';
-      ilustrativa.title = 'Acrescentar (imagem ilustrativa) no fim da legenda atual';
+      ilustrativa.title = 'Substituir a legenda pelo título da matéria com (imagem ilustrativa) no fim';
       ilustrativa.style.cssText = 'cursor:pointer;border:1px solid #4a6f9c;border-radius:6px;padding:5px 8px;background:#cfe3ff;color:#12305a;font:600 12px Segoe UI;max-width:100%';
       const aviso = document.createElement('span'); aviso.setAttribute('role', 'note');
       aviso.style.cssText = 'position:absolute;top:100%;left:0;margin-top:4px;width:280px;max-width:70vw;padding:8px;border-radius:6px;background:#183b29;color:#fff;font:12px/1.4 Segoe UI;overflow-wrap:anywhere;pointer-events:none';
