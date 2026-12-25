@@ -30,7 +30,8 @@ async function instalarSugestoesChapeuCMS(aba) {
       const campos = {
         titulo: valor('#inp_title, input[name="title"]'),
         bigode: valor('#inp_subtitle, input[name="subtitle"], textarea[name="subtitle"]'),
-        redacao: textoRedacao().slice(0, 6000)
+        redacao: textoRedacao().slice(0, 6000),
+        categoria: (lista => lista?.value ? lista.selectedOptions?.[0]?.textContent.trim() || '' : '')(document.querySelector('#inp_category_id, select[name="category_id"]'))
       };
       const chave = JSON.stringify(campos);
       if (anterior?.previousElementSibling === campo && assinatura === chave) return;
@@ -41,12 +42,11 @@ async function instalarSugestoesChapeuCMS(aba) {
       catch { return; }
       if (atual !== versao || !campo.isConnected || campo.value.trim()) return;
       anterior?.remove();
-      if (!opcoes.length) return;
       const painel = document.createElement('div');
       painel.id = 'autoxs-sugestoes-chapeu-cms';
       painel.style.cssText = 'margin:8px 0 12px;padding:9px;border:1px solid #81bd96;border-radius:7px;background:#eaf8ee;color:#173d25;display:flex;flex-wrap:wrap;gap:6px;align-items:center';
       const rotulo = document.createElement('strong');
-      rotulo.textContent = 'SUGESTÕES DE CHAPÉU';
+      rotulo.textContent = opcoes.length ? 'SUGESTÕES DE CHAPÉU' : 'FALTA CHAPÉU: não achei uma sugestão clara. Escreva o chapéu.';
       rotulo.style.cssText = 'width:100%;font:700 12px Arial,sans-serif';
       painel.appendChild(rotulo);
       for (const sugestao of opcoes) {

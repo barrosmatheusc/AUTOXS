@@ -37,6 +37,8 @@ const noPrazo = (tarefa, ms, padrao) => {
 function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS, escolher = escolherComClaude, registrarClaude = () => {},
   // Ligado pelo operador: completar a matéria pelo celular já a envia ao site.
   envioSozinho = () => false,
+  // Ligado pelo operador: a matéria que o Claude completar com a foto já é enviada.
+  claudeEnvia = () => false,
   // Recebe o andamento da escolha de fotos, para o painel do computador.
   aoMudarClaude = () => {} }) {
   const ids = new WeakMap();
@@ -60,7 +62,8 @@ function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS, es
   // achou foto. Quando aparece foto nova, as repetidas dessas podem aproveitar.
   const usadas = new Map(), semSucesso = new Map();
   let esperaClaude = [], rodandoClaude = null, pausadoClaude = false, avisoClaude = '';
-  const contagem = { total:0, feitas:0, achadas:0, atual:'' };
+  const contagem = { total:0, feitas:0, achadas:0, enviadas:0, atual:'' };
+  let enviadasClaude = 0;
   const contarClaude = mudanca => {
     Object.assign(contagem, mudanca);
     aoMudarClaude({ ...contagem, trabalhando:contagem.feitas < contagem.total, aviso:avisoClaude });
@@ -284,29 +287,32 @@ function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS, es
       return {};
     }),
     // direto: enviada da lista, sem abrir o resumo; confere só se é a mesma matéria.
-    enviar:({ id, versao, direto, titulo }) => usar(id, async aba => {
-      const enviado = await lerTitulo(aba);
-      if (enviadas.get(id) === enviado) throw new Error('Esta matéria já foi enviada ao site.');
-      const estado = await situacao(aba);
-      if (estado.faltaFoto || estado.faltaChapeu) throw new Error('Ainda falta foto ou chapéu nesta matéria.');
-      if (direto === true) {
-        if (enviado !== titulo) throw new Error('O título mudou no computador. Toque na matéria para conferir antes de enviar.');
-        if (estado.aviso) throw new Error(estado.aviso);
-        if (estado.claude && !estado.claude.vista) throw new Error('Toque na matéria para conferir a foto que o Claude escolheu.');
-      } else if ((await lerResumo(aba, { comFoto:true })).versao !== versao)
-        throw new Error('A matéria mudou no computador. Confira o resumo novamente antes de enviar.');
-      let motivo = '';
-      const confirmada = await enviarPagina(aba, texto => { motivo = texto; }).catch(erro => {
-        // A aba só fecha sozinha depois de o site confirmar o salvamento.
-        if (aba.isClosed()) return true;
-        throw erro;
-      });
-      if (!confirmada && !aba.isClosed())
-        throw new Error(motivo || 'O site não confirmou o envio. Confira a lista de matérias antes de tentar de novo.');
-      enviadas.set(id, enviado);
-      return { enviada:true };
-    })
+    enviar:({ id, versao, direto, titulo }) => usar(id, aba => publicar(aba, { id, versao, direto, titulo }))
   };
+
+  // semVer: o operador deixou a foto do Claude sair sem conferência.
+  async function publicar(aba, { id, versao, direto, titulo }, { semVer = false } = {}) {
+    const enviado = await lerTitulo(aba);
+    if (enviadas.get(id) === enviado) throw new Error('Esta matéria já foi enviada ao site.');
+    const estado = await situacao(aba);
+    if (estado.faltaFoto || estado.faltaChapeu) throw new Error('Ainda falta foto ou chapéu nesta matéria.');
+    if (direto === true) {
+      if (enviado !== titulo) throw new Error('O título mudou no computador. Toque na matéria para conferir antes de enviar.');
+      if (estado.aviso) throw new Error(estado.aviso);
+      if (estado.claude && !estado.claude.vista && !semVer) throw new Error('Toque na matéria para conferir a foto que o Claude escolheu.');
+    } else if ((await lerResumo(aba, { comFoto:true })).versao !== versao)
+      throw new Error('A matéria mudou no computador. Confira o resumo novamente antes de enviar.');
+    let motivo = '';
+    const confirmada = await enviarPagina(aba, texto => { motivo = texto; }).catch(erro => {
+      // A aba só fecha sozinha depois de o site confirmar o salvamento.
+      if (aba.isClosed()) return true;
+      throw erro;
+    });
+    if (!confirmada && !aba.isClosed())
+      throw new Error(motivo || 'O site não confirmou o envio. Confira a lista de matérias antes de tentar de novo.');
+    enviadas.set(id, enviado);
+    return { enviada:true };
+  }
 
   function lembrarFoto(id, { titulo, redacao }, foto, ilustrativa) {
     semSucesso.delete(id);
@@ -349,6 +355,23 @@ function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS, es
     trabalho.rotulo = ROTULOS.enviar;
     await acoes.enviar({ id, direto:true, titulo:trabalho.titulo });
   }
+  // Foto do Claude com a caixa ligada: só sai completa e sem nenhum aviso.
+  // Devolve o motivo quando a matéria fica para a pessoa.
+  async function enviarDoClaude(id, trabalho) {
+    const aba = abas().find(p => permitida(p) && idDe(p) === id);
+    if (!aba) return 'A aba foi fechada.';
+    let estado = await situacao(aba);
+    // A foto acabou de entrar e pode ainda estar carregando na tela.
+    for (let i = 0; i < 20 && estado.faltaFoto; i++) { await new Promise(pronto => setTimeout(pronto, 500)); estado = await situacao(aba); }
+    if (estado.faltaFoto) return 'Não deu para confirmar a foto.';
+    if (estado.faltaChapeu) return 'Falta o chapéu.';
+    if (estado.aviso) return estado.aviso;
+    if (!estado.claude) return 'A foto mudou.';
+    Object.assign(trabalho, { rotulo:ROTULOS.enviar, claude:false }); revisao++;
+    await avisarNaAba(aba, { estado:'trabalhando', titulo:'Enviando ao site…', texto:'Foto escolhida pelo Claude.' });
+    await usar(id, () => publicar(aba, { id, direto:true, titulo:trabalho.titulo }, { semVer:true }));
+    return '';
+  }
   async function escolherUma({ aba, trocar, soRepetida = false }) {
     if (!permitida(aba)) return;
     const id = idDe(aba);
@@ -364,6 +387,7 @@ function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS, es
     registrarClaude(`começou: ${trabalho.titulo}`);
     const avisar = (estado, titulo, texto) => avisarNaAba(aba, { estado, titulo, texto });
     if (!soRepetida) contarClaude({ atual:trabalho.titulo });
+    let pronta = null;
     await avisar('trabalhando', 'O Claude está escolhendo a foto…', soRepetida ? 'Conferindo se é a mesma matéria do outro jornal' : 'Lendo a matéria');
     try {
       await usar(id, async () => {
@@ -399,8 +423,18 @@ function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS, es
         lembrarFoto(id, resumo, foto, ilustrativa);
         if (aviso) trabalho.avisos.push(aviso);
         if (!soRepetida) contagem.achadas++;
-        await avisar('pronta', `Foto escolhida pelo Claude${ilustrativa ? ' (ilustrativa)' : ''}`, `${motivo} Confira antes de enviar.${aviso ? ' ' + aviso : ''}`);
+        pronta = async (extra = '') => avisar('pronta', `Foto escolhida pelo Claude${ilustrativa ? ' (ilustrativa)' : ''}`, `${motivo} Confira antes de enviar.${extra || aviso ? ' ' + (extra || aviso) : ''}`);
+        await pronta();
       });
+      // Pedido pelo botão é de quem está olhando a matéria: espera a pessoa.
+      if (pronta && claudeEnvia() && !trocar && !trabalho.avisos.length) {
+        let motivo;
+        try { motivo = await enviarDoClaude(id, trabalho); }
+        catch (erro) { motivo = mensagemSimples(erro); trabalho.avisos.push(motivo); }
+        registrarClaude(motivo ? `não enviou: ${motivo}` : `enviou: ${trabalho.titulo}`);
+        if (!motivo) { contagem.enviadas++; enviadasClaude++; }
+        else if (permitida(aba)) await pronta('Não foi enviada: ' + motivo);
+      }
     } catch (erro) {
       void avisar('falta', 'O Claude não escolheu a foto', mensagemSimples(erro));
       registrarClaude('erro: ' + erro.message);
@@ -430,7 +464,7 @@ function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS, es
   return { ...acoes,
     escolherComClaude(lista, { trocar = false } = {}) {
       avisoClaude = '';
-      if (contagem.feitas >= contagem.total) Object.assign(contagem, { total:0, feitas:0, achadas:0, atual:'' });
+      if (contagem.feitas >= contagem.total) Object.assign(contagem, { total:0, feitas:0, achadas:0, enviadas:0, atual:'' });
       for (const aba of lista) {
         if (esperaClaude.some(e => e.aba === aba && !e.soRepetida)) continue;
         esperaClaude = esperaClaude.filter(e => e.aba !== aba);
@@ -472,7 +506,9 @@ function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS, es
       return conta;
     },
     // Motivo de o Claude nem começar, para não parecer que ele está trabalhando.
-    avisarClaude(texto) { avisoClaude = texto; revisao++; contarClaude({ total:0, feitas:0, achadas:0, atual:'' }); },
+    avisarClaude(texto) { avisoClaude = texto; revisao++; contarClaude({ total:0, feitas:0, achadas:0, enviadas:0, atual:'' }); },
+    zerarEnviadasClaude() { enviadasClaude = 0; },
+    enviadasClaude:() => enviadasClaude,
     fotoNoComputador,
     fotoDoClaude:async aba => Boolean(await escolhaAtual(aba)),
     comecarPreenchimento(aba, titulo) {

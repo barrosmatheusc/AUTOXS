@@ -112,6 +112,7 @@ section:has(#p-materia:not([hidden])) #p-sozinho { display: none; }
       <p class="tarefa">Matérias com chapéu e foto são enviadas; as demais ficam abertas no computador.</p>
       <div class="dupla"><button data-pagina="1">Página 1</button><button data-pagina="2">Página 2</button></div>
       <label class="opcao"><input type="checkbox" id="claude-fotos"> O Claude escolhe as fotos que faltarem</label>
+      <label class="opcao"><input type="checkbox" id="claude-envia"> Enviar ao site sozinho quando o Claude escolher a foto</label>
       <p class="dica" id="claude-estado"></p>
     </div>
     <div class="cartao">
@@ -319,7 +320,8 @@ async function acompanhar() {
     if (!$('#envio-sozinho').disabled) $('#envio-sozinho').checked = envioSozinho;
     if (!$('#avisos').disabled) mostrarAvisos(avisos);
     if (!$('#claude-fotos').disabled) $('#claude-fotos').checked = claude.ligado;
-    $('#claude-estado').textContent = claude.instalado ? 'Você confere cada foto antes de enviar.' : 'Falta ligar: no computador, abra "LIGAR CLAUDE NAS FOTOS".';
+    if (!$('#claude-envia').dataset.mudando) { $('#claude-envia').checked = claude.envia; $('#claude-envia').disabled = !claude.ligado; }
+    $('#claude-estado').textContent = claude.instalado ? (claude.ligado && claude.envia ? 'A matéria com chapéu e foto do Claude vai para o site sem ninguém conferir.' : 'Você confere cada foto antes de enviar.') : 'Falta ligar: no computador, abra "LIGAR CLAUDE NAS FOTOS".';
     claudePronto = claude.instalado;
     $('#fotos-claude').hidden = fotoNova || !claudePronto;
     mostrarPreenchida(tarefas.preencher, fila);
@@ -882,6 +884,13 @@ function abrirDoAviso() {
 }
 addEventListener('hashchange', abrirDoAviso);
 $('#claude-fotos').onchange = e => agir(e.target, () => pedir('claudeFotos', { ligado:e.target.checked }));
+$('#claude-envia').onchange = async e => {
+  const caixa = e.target, ligado = caixa.checked;
+  if (ligado && !confirm('Ligar o envio sozinho? As matérias com foto escolhida pelo Claude, até as ilustrativas, serão publicadas sem ninguém conferir.')) { caixa.checked = false; return; }
+  caixa.dataset.mudando = '1';
+  await agir(caixa, async () => { try { await pedir('claudeEnvia', { ligado }); } catch (erro) { caixa.checked = !ligado; throw erro; } });
+  delete caixa.dataset.mudando; await acompanhar();
+};
 $('#fotos-enviar').onclick = () => $('#fotos-arquivo').click();
 $('#fotos-arquivo').onchange = () => {
   const arquivo = $('#fotos-arquivo').files[0];

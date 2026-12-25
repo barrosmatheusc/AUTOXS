@@ -306,6 +306,7 @@ footer { color: #91a79b; font-size: 13px; line-height: 1.65; padding: 22px 12px 
     <div class="acoes"><button type="button" data-pagina="1">Página 1</button><button type="button" data-pagina="2">Página 2</button></div>
     <label><input id="atualizacao-discreta" type="checkbox"> Executar em modo Discreto (sem trazer o Chrome para primeiro plano)</label>
     <label><input id="claude-fotos" type="checkbox" disabled> O Claude escolhe sozinho as fotos que faltarem</label>
+    <label><input id="claude-envia" type="checkbox" disabled> Enviar ao site sozinho quando o Claude escolher a foto</label>
     <p id="claude-fotos-estado" class="recado" role="status"></p>
     <p class="recado">A escolha não reserva as matérias. No modo normal, o Chrome aparece para você acompanhar e revisar a atualização.</p>
   </div>
@@ -425,23 +426,31 @@ botao.addEventListener('click', () => {
   void opcaoClaude();
 });
 const caixaClaude = document.querySelector('#claude-fotos');
+const caixaEnvia = document.querySelector('#claude-envia');
 // Sem argumento só lê; a mesma opção aparece no celular.
-async function opcaoClaude(ligado) {
+async function opcaoClaude(ligado, envia) {
   const estado = document.querySelector('#claude-fotos-estado');
-  caixaClaude.disabled = true;
+  caixaClaude.disabled = true; caixaEnvia.disabled = true;
   try {
-    const resposta = await window.celularAutoXS?.('claudeFotos', { ligado });
+    const resposta = await window.celularAutoXS?.('claudeFotos', { ligado, envia });
     if (!resposta?.ok) throw new Error(resposta?.mensagem || 'Reinicie o AutoXS para usar a escolha de fotos.');
     caixaClaude.checked = resposta.ligado;
     caixaClaude.disabled = false;
+    caixaEnvia.checked = resposta.envia; caixaEnvia.disabled = !resposta.ligado;
     estado.textContent = !resposta.instalado ? 'Falta ligar o Claude neste computador: abra “LIGAR CLAUDE NAS FOTOS”.'
+      : resposta.ligado && resposta.envia ? 'A matéria com chapéu e foto do Claude vai para o site sem ninguém conferir, até com foto ilustrativa.'
       : resposta.ligado ? 'Você confere cada foto na aba da matéria antes de enviar.' : 'Desligado: as matérias sem foto ficam para você.';
   } catch (erro) {
     if (typeof ligado === 'boolean') caixaClaude.checked = !ligado;
+    if (typeof envia === 'boolean') caixaEnvia.checked = !envia;
     estado.textContent = erro.message;
   }
 }
 caixaClaude.addEventListener('change', () => void opcaoClaude(caixaClaude.checked));
+caixaEnvia.addEventListener('change', async () => {
+  if (caixaEnvia.checked && !await window.confirmarAutoXS('Ligar o envio sozinho? As matérias com foto escolhida pelo Claude, até as ilustrativas, serão publicadas sem ninguém conferir. Vale para os próximos Atualizar, até você desligar.')) { caixaEnvia.checked = false; return; }
+  void opcaoClaude(undefined, caixaEnvia.checked);
+});
 document.querySelector('#cancelar-pagina').addEventListener('click', () => escolhaPagina.close());
 escolhaPagina.querySelectorAll('[data-pagina]').forEach(b => b.addEventListener('click', async () => {
   const modo = document.querySelector('#atualizacao-discreta').checked ? 'discreto' : 'visivel';
@@ -450,13 +459,13 @@ escolhaPagina.querySelectorAll('[data-pagina]').forEach(b => b.addEventListener(
     void atualizarPagina(Number(b.dataset.pagina), modo);
 }));
 // Andamento da escolha de fotos, que continua depois de o Atualizar terminar.
-window.mostrarClaude = ({ total, feitas, achadas, atual, trabalhando, aviso }) => {
+window.mostrarClaude = ({ total, feitas, achadas, enviadas = 0, atual, trabalhando, aviso }) => {
   const caixa = document.querySelector('#claude-andamento');
   caixa.hidden = !total && !aviso;
   caixa.dataset.estado = trabalhando ? 'trabalhando' : aviso ? 'falta' : 'pronta';
   document.querySelector('#claude-andamento-titulo').textContent = trabalhando ? `O Claude está escolhendo as fotos: ${Math.min(feitas + 1, total)} de ${total}`
     : aviso ? 'O Claude não está escolhendo as fotos' : `O Claude terminou: ${achadas} de ${total} com foto`;
-  document.querySelector('#claude-andamento-texto').textContent = trabalhando ? atual : aviso || 'Confira a foto em cada aba antes de enviar.';
+  document.querySelector('#claude-andamento-texto').textContent = trabalhando ? atual : aviso || (enviadas ? `${enviadas} ${enviadas === 1 ? 'enviada' : 'enviadas'} ao site. Confira as que continuam abertas.` : 'Confira a foto em cada aba antes de enviar.');
 };
 window.exibirProgresso = mensagem => {
   const texto = String(mensagem).trim();

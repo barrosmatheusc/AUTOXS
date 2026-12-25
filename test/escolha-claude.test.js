@@ -163,6 +163,14 @@ test('a foto do Claude espera a conferência no celular antes do envio', async t
   await celular.locator('#claude-fotos').check();
   await celular.waitForFunction(() => !document.querySelector('#claude-fotos').disabled);
 
+  // Envio sozinho: liga e desliga também pelo celular.
+  await celular.locator('#claude-envia').check();
+  await celular.getByText('vai para o site sem ninguém conferir').waitFor();
+  assert.equal(controle.fotosClaude.enviaSozinho(), true);
+  await celular.locator('#claude-envia:enabled').uncheck();
+  await celular.getByText('Você confere cada foto antes de enviar.').waitFor();
+  assert.equal(controle.fotosClaude.enviaSozinho(), false);
+
   // Durante o Atualizar a fila fica parada; depois anda sozinha.
   await controle.fotosClaude.pausar();
   assert.equal(await controle.fotosClaude.escolher(abas), 3);
@@ -234,4 +242,44 @@ test('a repetida que ficou sem foto aproveita a que aparece depois', async t => 
   assert.deepEqual(await Promise.all(abas.map(a => a.locator('[name=image_id]').inputValue())), ['7', '7', '']);
   assert.equal(await abas[0].locator('#inpModalImagemBoxLegenda').inputValue(), titulos[1], 'cada uma com o próprio título');
   assert.equal(await pendentes.fotoDoClaude(abas[0]), true, 'a repetida também espera conferência');
+});
+
+test('com a caixa ligada, a matéria que o Claude completa vai sozinha para o site', async t => {
+  const navegador = await chromium.launch({ channel:'msedge', headless:true }); t.after(() => navegador.close());
+  const contexto = await navegador.newContext();
+  await contexto.route('http://manual.test/**', rota => {
+    const caminho = new URL(rota.request().url()).pathname, n = caminho.split('/').pop();
+    if (!caminho.startsWith('/news')) return rota.fulfill({ body:'{}' });
+    return rota.fulfill({ contentType:'text/html', body:n === '2' ? pagina('Matéria 2').replace('value="EDUCAÇÃO"', 'value=""') : pagina('Matéria ' + n) });
+  });
+  const abas = [];
+  for (const n of [1, 2, 3, 4, 5]) { const aba = await contexto.newPage(); await aba.goto('http://manual.test/news/edit/' + n); abas.push(aba); }
+  let ligado = true, info = {}; const enviadas = [], registro = [];
+  const pendentes = criarPendentes({ abas:() => abas, origens:['http://manual.test'], claudeEnvia:() => ligado, registrarClaude:texto => registro.push(texto),
+    aoMudarClaude:novo => { info = novo; },
+    enviarPagina:async (aba, informar) => {
+      const titulo = await aba.locator('#inp_title').inputValue();
+      if (titulo.endsWith('3')) { informar('Categoria a conferir.'); return false; }
+      enviadas.push(titulo); await aba.close(); return true;
+    },
+    lerSituacao:async p => ({ temChapeu:Boolean(await p.locator('#inp_hat').inputValue()), temImagem:Boolean(await p.locator('[name=image_id]').inputValue()) }),
+    escolher:async () => ({ foto:{ id:'7', nome:'Sala de aula' }, ilustrativa:true, motivo:'Sala genérica.' }) });
+  pendentes.escolherComClaude(abas.slice(0, 3));
+  await pendentes.esperarClaude();
+  assert.deepEqual(enviadas, ['Matéria 1'], 'só a completa, mesmo com foto ilustrativa');
+  assert.deepEqual([info.achadas, info.enviadas, pendentes.enviadasClaude()], [3, 1, 1]);
+  await abas[1].getByText('Não foi enviada: Falta o chapéu.').waitFor();
+  await abas[2].getByText('Não foi enviada: Categoria a conferir.').waitFor();
+  assert.ok(registro.includes('enviou: Matéria 1'));
+  assert.equal(await pendentes.fotoDoClaude(abas[1]), true, 'a que ficou espera a conferência');
+  // Pedido pelo botão, a pessoa está olhando: não envia.
+  const quarta = (await pendentes.pendentes()).find(m => m.titulo === 'Matéria 4');
+  await pendentes.pedirClaude({ id:quarta.id });
+  await pendentes.esperarClaude();
+  // Desligada, tudo volta a esperar.
+  ligado = false;
+  pendentes.escolherComClaude([abas[4]]);
+  await pendentes.esperarClaude();
+  assert.deepEqual(enviadas, ['Matéria 1']);
+  assert.equal(await abas[4].locator('[name=image_id]').inputValue(), '7');
 });

@@ -78,7 +78,7 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
   let andamentoClaude = null, aoMudarClaude = null;
   let rodadaAviso = 0;
   const pendentes = criarPendentes({ abas, lerSituacao, enviarPagina, origens, escolher, registrarClaude,
-    envioSozinho:() => dados?.envioSozinho === true,
+    envioSozinho:() => dados?.envioSozinho === true, claudeEnvia:() => dados?.claudeEnvia === true,
     aoMudarClaude:info => { andamentoClaude = info; aoMudarClaude?.(info); } });
   // Enquanto o lote roda, as abas são dele.
   const livre = () => { if (tarefas.atualizar?.ocupada) throw new Error('Aguarde o Atualizar terminar.'); };
@@ -96,11 +96,11 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
     try { dados = JSON.parse(await fs.readFile(arquivo, 'utf8')); } catch { dados = {}; }
     // Arquivos antigos (com PIN) são descartados.
     // A escolha de fotos vale mesmo em computador que nunca ligou o celular.
-    if (!dados.credencial?.hash) dados = { ativo:false, ...(dados.claudeFotos === false ? { claudeFotos:false } : {}) };
+    if (!dados.credencial?.hash) dados = { ativo:false, ...(dados.claudeFotos === false ? { claudeFotos:false } : {}), ...(dados.claudeEnvia === true ? { claudeEnvia:true } : {}) };
     return dados;
   }
   const salvar = () => fs.writeFile(arquivo, JSON.stringify(dados, null, 2));
-  const situacaoClaude = () => ({ ligado:dados.claudeFotos !== false, instalado:claudeInstalado() });
+  const situacaoClaude = () => ({ ligado:dados.claudeFotos !== false, instalado:claudeInstalado(), envia:dados.claudeEnvia === true });
 
   function iniciarTarefa(trilha, rotulo, executar) {
     if (tarefas[trilha]?.ocupada) throw new Error('Já existe uma operação dessas em andamento. Aguarde terminar.');
@@ -202,6 +202,7 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
       return {};
     },
     async claudeFotos({ ligado }) { dados.claudeFotos = ligado === true; await salvar(); return {}; },
+    async claudeEnvia({ ligado }) { dados.claudeEnvia = ligado === true; await salvar(); return {}; },
     async pedirClaude(pedido) { livre(); return pendentes.pedirClaude(pedido); },
     async fotoVista(pedido) { livre(); return pendentes.fotoVista(pedido); },
     async materia(pedido) { livre(); return pendentes.materia(pedido); },
@@ -419,8 +420,9 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
       return situacao();
     },
     // Caixa do painel do computador; é a mesma opção que aparece no celular.
-    async claudeFotos({ ligado } = {}) {
+    async claudeFotos({ ligado, envia } = {}) {
       await carregar();
+      if (typeof envia === 'boolean') { dados.claudeEnvia = envia; await salvar(); }
       if (typeof ligado === 'boolean') { dados.claudeFotos = ligado; await salvar(); }
       return situacaoClaude();
     },
@@ -430,6 +432,7 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
       acompanhar(aviso) { aoMudarClaude = aviso; if (andamentoClaude) aviso(andamentoClaude); },
       pausar:() => pendentes.pausarClaude(),
       retomar:() => pendentes.retomarClaude(),
+      enviaSozinho:() => dados?.claudeEnvia === true,
       porConferir:aba => pendentes.fotoDoClaude(aba),
       async escolhidaNoComputador(aba, foto) {
         await carregar();
@@ -448,7 +451,7 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
     },
     // Chamado no fim de cada Atualizar, do computador ou do celular: espera o
     // Claude terminar as fotos e só então avisa. Um novo Atualizar cancela o anterior.
-    comecouAtualizar() { rodadaAviso++; },
+    comecouAtualizar() { rodadaAviso++; pendentes.zerarEnviadasClaude(); },
     async avisarFimDoAtualizar(resumo) {
       await carregar();
       const minha = rodadaAviso;
@@ -456,7 +459,7 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
       await pendentes.esperarClaude();
       const conta = await pendentes.contarParaRevisar();
       if (minha !== rodadaAviso || !dados.avisos?.ligado) return;
-      await enviarAviso({ canal:dados.avisos.canal, link:dados.avisos.link, ...montarAviso(resumo, conta, Boolean(pendentes.avisoClaude())) });
+      await enviarAviso({ canal:dados.avisos.canal, link:dados.avisos.link, ...montarAviso(resumo && { ...resumo, enviadas:(resumo.enviadas || 0) + pendentes.enviadasClaude() }, conta, Boolean(pendentes.avisoClaude())) });
     },
     retomar:() => retomar(),
     encerrar

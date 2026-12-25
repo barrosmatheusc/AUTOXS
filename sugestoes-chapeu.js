@@ -30,7 +30,18 @@
     [/\b(?:tecnologia|inteligencia artificial|software|ciberseguranca|aplicativos?)\b/, ['TECNOLOGIA', 'INOVAÇÃO', 'MUNDO DIGITAL']],
     [/\b(?:policia|policial|prisao|homicidio|assalto|investigacao criminal)\b/, ['SEGURANÇA PÚBLICA', 'OCORRÊNCIA POLICIAL', 'INVESTIGAÇÃO']]
   ];
-  function sugerirChapeus(campos = {}, { todas = false } = {}) {
+  // Sem nada claro no subtítulo e no começo do texto, procura no título, depois
+  // na matéria inteira e, por fim, usa a categoria.
+  function sugerirChapeus(campos = {}, opcoes = {}) {
+    const inteira = String(campos.redacao || '').replace(/\s*\n\s*/g, ' ');
+    for (const tentativa of [campos, { titulo:campos.titulo }, { redacao:inteira }]) {
+      const achados = analisar(tentativa, opcoes);
+      if (achados.length) return achados;
+    }
+    const categoria = String(campos.categoria || '').trim();
+    return categoria && !/^(?:geral|selecione|escolha)/i.test(categoria) ? [categoria.toLocaleUpperCase('pt-BR')] : [];
+  }
+  function analisar(campos, { todas = false } = {}) {
     const limparTexto = texto => String(texto || '').replace(/\r\n?/g, '\n')
       .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
       .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')

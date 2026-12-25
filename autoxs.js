@@ -1516,7 +1516,7 @@ async function executar() {
     // Por último, o Claude escolhe as fotos que faltaram, uma matéria por vez,
     // enquanto o painel e o celular já estão livres.
     const paraClaude = await controleCelular.fotosClaude.escolher(semFoto.filter(aba => !aba.isClosed())).catch(() => 0);
-    if (paraClaude) await progresso(`O Claude vai escolher a foto de ${paraClaude} matéria(s). Confira em Pendentes, no celular, ou nas abas abertas.`);
+    if (paraClaude) await progresso(`O Claude vai escolher a foto de ${paraClaude} matéria(s). ${controleCelular.fotosClaude.enviaSozinho() ? 'As que ficarem completas serão enviadas ao site sozinhas.' : 'Confira em Pendentes, no celular, ou nas abas abertas.'}`);
     return resumo;
   };
   const atualizarMaterias = exclusiva(async (progresso, ...opcoes) => {

@@ -92,8 +92,22 @@ test('a caixa do Claude liga e desliga no computador, sem depender do celular', 
     let painel = await abrir(montar());
     assert.equal(await painel.locator('#claude-fotos').isChecked(), true);
     await painel.screenshot({ path: path.join(__dirname, '..', 'work', 'painel-claude.png') });
+    // Envio sozinho: começa desligado, pergunta antes e fica guardado.
+    const envia = painel.locator('#claude-envia');
+    assert.equal(await envia.isChecked(), false);
+    await envia.click();
+    await painel.locator('#confirmar-cancelar').click();
+    await painel.waitForFunction(() => !document.querySelector('#claude-envia').checked);
+    await envia.click();
+    await painel.locator('#confirmar-sim').click();
+    await painel.getByText('vai para o site sem ninguém conferir').waitFor();
+    if (process.env.TELAS) await painel.screenshot({ path:process.env.TELAS + '/envia.png' });
+    await painel.close();
+    painel = await abrir(montar());
+    assert.equal(await painel.locator('#claude-envia').isChecked(), true);
     await painel.locator('#claude-fotos').uncheck();
     await painel.getByText('Desligado: as matérias sem foto ficam para você.').waitFor();
+    assert.equal(await painel.locator('#claude-envia').isDisabled(), true);
     await painel.close();
 
     // Outro início do AutoXS, em computador que nunca criou senha do celular.
