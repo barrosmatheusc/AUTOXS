@@ -154,6 +154,7 @@ section:has(#p-materia:not([hidden])) #p-sozinho { display: none; }
       <input id="foto" type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
       <button id="preencher">Preencher no computador</button>
     </form>
+    <button class="sec" type="button" id="n-descartar" hidden>← Voltar e descartar esta matéria</button>
     <div id="n-busca" hidden>
       <button class="sec" type="button" id="n-voltar">← Voltar para a matéria</button>
       <p class="tarefa" id="n-estado" role="status"></p>
@@ -393,7 +394,7 @@ $('#identificar').onclick = e => agir(e.target, async () => {
   opcoes(campos.categoria ? [campos.categoria] : []);
   $('#categoria').value = campos.categoria || '';
   usarFotoNova(null); // a foto da matéria anterior não passa para esta
-  $('#revisao').hidden = false;
+  $('#revisao').hidden = false; mostrarDescartar();
   // As categorias vêm do site e podem demorar; a revisão já fica disponível.
   pedir('categorias').then(({ categorias }) => {
     const atual = $('#categoria').value.toLocaleLowerCase('pt-BR');
@@ -461,9 +462,26 @@ $('#n-tirar').onclick = () => usarFotoNova(null);
 // Enviada: deixa a tela livre, a não ser que já haja outra matéria nela.
 function limparNova(pedido) {
   if (!identificada || identificada.id !== pedido || $('#texto').value !== textoPreenchido) return;
-  fecharBuscaNova(); identificada = null; textoPreenchido = '';
-  $('#texto').value = ''; $('#revisao').reset(); $('#revisao').hidden = true; usarFotoNova(null);
+  esvaziarNova();
 }
+function esvaziarNova() {
+  fecharBuscaNova(); identificada = null; textoPreenchido = '';
+  $('#texto').value = ''; $('#revisao').reset(); $('#revisao').hidden = true; usarFotoNova(null); mostrarDescartar();
+}
+// Desistir vale para a matéria da tela ou, sem ela, para a já preenchida no computador.
+const preenchidaAberta = () => preenchida && !preenchida.enviada && preenchida.abaId ? preenchida : null;
+function mostrarDescartar() { $('#n-descartar').hidden = fotoNova || (!identificada && !preenchidaAberta()); }
+$('#n-descartar').onclick = e => {
+  const pedido = identificada?.id || preenchidaAberta()?.pedido;
+  const noComputador = preenchidaAberta()?.pedido === pedido;
+  if (!pedido || !confirm('Descartar esta matéria?\n\n' + (noComputador ? 'O formulário preenchido no computador será fechado sem enviar.' : 'O texto e a foto escolhida saem desta tela. Nada foi enviado ao site.'))) return;
+  agir(e.target, async () => {
+    if (noComputador) await pedir('descartarNova', { pedido });
+    if (identificada?.id === pedido) esvaziarNova();
+    await acompanhar(); mostrarDescartar();
+    scrollTo(0, 0); avisar('Matéria descartada.');
+  });
+};
 async function copiar(texto) {
   if (navigator.clipboard) return navigator.clipboard.writeText(texto);
   // A página é local (http): sem a API nova, copia pelo campo oculto.
@@ -679,7 +697,7 @@ function linhaPendente(item) {
 // Nova matéria: terminado o preenchimento, dá para enviar ou revisar ali mesmo.
 let preenchidaVista = '', buscandoPreenchida = false, preenchida = null;
 async function mostrarPreenchida(tarefa, fila) {
-  preenchida = tarefa;
+  preenchida = tarefa; mostrarDescartar();
   if (tarefa?.enviada) limparNova(tarefa.pedido);
   const id = tarefa && !tarefa.ocupada && tarefa.materiaId;
   const vista = id ? id + '|' + fila : '';

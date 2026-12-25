@@ -292,6 +292,65 @@ test('nova matéria preenchida pode ser enviada ou revisada na mesma tela', asyn
   await celular.locator('#p-lista').getByText('O preenchimento não terminou').waitFor({ timeout:15000 });
   assert.equal(await celular.getByRole('button', { name:'Enviar ao site' }).filter({ visible:true }).count(), 0);
   assert.equal(envios, 1);
+  // Desistir: sai da tela e fecha no computador o formulário não enviado.
+  await celular.locator('[data-ir=materia]').click();
+  const descartar = celular.locator('#n-descartar');
+  if (process.env.TELAS) { await descartar.scrollIntoViewIfNeeded(); await celular.screenshot({ path:process.env.TELAS + '/descartar.png' }); }
+  await descartar.click();
+  await celular.getByText('Matéria descartada.').waitFor();
+  assert.equal(aba.isClosed(), true);
+  assert.equal(await celular.locator('#texto').inputValue(), '');
+  await descartar.waitFor({ state:'hidden' });
+  await celular.locator('[data-ir=pendentes]').click();
+  await celular.getByText('Nenhuma matéria pendente.').waitFor();
+  assert.equal(envios, 1);
+});
+
+test('nova matéria: desistir antes de preencher limpa a tela, e a já preenchida só fecha com confirmação', async t => {
+  const navegador = await chromium.launch({ channel:'msedge', headless:true }); t.after(() => navegador.close());
+  const contexto = await navegador.newContext();
+  await contexto.route('http://manual.test/**', rota => rota.fulfill({ contentType:'text/html', body:paginaSemFoto('Ifal abre vagas') }));
+  const aba = await contexto.newPage();
+  const pasta = await fs.mkdtemp(path.join(os.tmpdir(), 'autoxs-descartar-')); t.after(() => fs.rm(pasta, { recursive:true, force:true }));
+  let preenchidas = 0, liberar = null;
+  const controle = criarControleCelular({ arquivo:path.join(pasta, 'c.json'), porta:0, endereco:'127.0.0.1', pastaFotos:pasta, soTailscale:false,
+    abas:() => [aba], origens:['http://manual.test'], atualizar:async () => ({}), compartilhamento:{}, reiniciar:() => {},
+    enviar:Object.assign(async ({ aoAbrir }) => { preenchidas++; aoAbrir(aba); await aba.goto('http://manual.test/news/add'); await new Promise(pronto => { liberar = pronto; }); return { avisos:[] }; }, { listarCategorias:async () => [] }),
+    enviarPagina:async () => true, lerSituacao:async () => ({ temChapeu:true, temImagem:false }) });
+  t.after(() => controle.encerrar());
+  await controle.definirAcesso({ usuario:'redacao', senha:'senha-de-teste-123' });
+  const porta = new URL((await controle.ligar()).enderecos[0].url).port;
+  const celular = await navegador.newPage({ viewport:{ width:390, height:800 } });
+  let aceitar = true; celular.on('dialog', d => aceitar ? d.accept() : d.dismiss());
+  const erros = []; celular.on('pageerror', e => erros.push(e.message));
+  await celular.goto(`http://127.0.0.1:${porta}/`);
+  await celular.locator('#usuario').fill('redacao'); await celular.locator('#senha').fill('senha-de-teste-123'); await celular.keyboard.press('Enter');
+  await celular.locator('[data-ir=materia]').click();
+  const descartar = celular.locator('#n-descartar');
+  assert.equal(await descartar.isVisible(), false);
+  const colar = async () => { await celular.locator('#texto').fill('EDUCAÇÃO\n\nIfal abre vagas\n\nTexto da matéria.'); await celular.locator('#identificar').click(); await descartar.waitFor(); };
+  await colar();
+  await descartar.click();
+  await celular.getByText('Matéria descartada.').waitFor();
+  assert.deepEqual([await celular.locator('#texto').inputValue(), await celular.locator('#revisao').isVisible(), preenchidas], ['', false, 0]);
+  await colar();
+  await celular.locator('#preencher').click();
+  while (!liberar) await new Promise(r => setTimeout(r, 50));
+  // Com o computador preenchendo, ainda não dá.
+  await descartar.click();
+  await celular.getByText('ainda está preenchendo').waitFor();
+  liberar();
+  await celular.locator('#m-pronta .pendente').waitFor({ timeout:15000 });
+  aceitar = false; await descartar.click();
+  assert.equal(aba.isClosed(), false);
+  // Mesmo com a página do celular recarregada, a preenchida pode ser descartada.
+  aceitar = true; await celular.reload();
+  await celular.locator('[data-ir=materia]').click();
+  await descartar.click();
+  await celular.getByText('Matéria descartada.').waitFor();
+  assert.equal(aba.isClosed(), true);
+  await celular.locator('#m-pronta .pendente').waitFor({ state:'detached' });
+  assert.deepEqual(erros, []);
 });
 
 test('envio sozinho: só sai a matéria que o celular acabou de completar', async t => {

@@ -521,6 +521,15 @@ function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS, es
       if (!completo) incompletas.add(aba);
       preenchendo.delete(idDe(aba)); revisao++;
     },
+    // A pessoa desistiu da matéria nova: fecha o formulário, que nunca foi enviado.
+    async descartarNova(id) {
+      const aba = abas().find(p => permitida(p) && idDe(p) === id);
+      if (!aba || enviadas.has(id)) return;
+      if (naFila(id) || preenchendo.has(id) || ocupadas.has(aba)) throw new Error('O computador ainda está trabalhando nesta matéria. Aguarde terminar.');
+      if (!/^\/news\/add\/?$/.test(new URL(aba.url()).pathname)) throw new Error('Esta matéria já está salva no site. Resolva em Pendentes ou no computador.');
+      await aba.close();
+      trabalhos.delete(id); conferidas.delete(id); usadas.delete(id); semSucesso.delete(id); revisao++;
+    },
     foiEnviada:id => enviadas.has(id),
     ocupada:() => [...trabalhos].some(([id, t]) => naFila(id) && !t.claude),
     fila:() => [...trabalhos].map(([id, t]) => [id, t.faltam, t.rotulo, t.fim].join(':')).join('|') + '#' + revisao,

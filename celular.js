@@ -171,7 +171,7 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
         // Sem foto anexada, não fica esperando a escolha no computador: ela é
         // feita na tela Pendentes do celular.
         let aba = null, materiaId = null, completo = false;
-        const aoAbrir = aberta => { aba = aberta; materiaId = pendentes.comecarPreenchimento(aba, String(campos?.titulo || 'Matéria')); };
+        const aoAbrir = aberta => { aba = aberta; tarefas.preencher.abaId = materiaId = pendentes.comecarPreenchimento(aba, String(campos?.titulo || 'Matéria')); };
         try {
           const resultado = await enviar({ aoAbrir, espaco:'celular', id:id || randomUUID(), campos, semEsperaDeFoto:true,
             ...(fotoCaminho ? { fotoCaminho, fotoEscolhida:true, fotoNome:path.basename(fotoCaminho) } : {}),
@@ -184,6 +184,14 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
             ...(resultado.avisos || [])].join(' ');
         } finally { if (aba) pendentes.terminarPreenchimento(aba, completo); }
       });
+      return {};
+    },
+    async descartarNova({ pedido }) {
+      const nova = tarefas.preencher;
+      if (!nova || nova.pedido !== pedido) return {};
+      if (nova.ocupada) throw new Error('O computador ainda está preenchendo esta matéria. Aguarde terminar.');
+      if (nova.abaId) { livre(); await pendentes.descartarNova(nova.abaId); }
+      tarefas.preencher = null;
       return {};
     },
     async pendentes() { livre(); return { materias:await pendentes.pendentes(), avisoClaude:pendentes.avisoClaude() }; },
