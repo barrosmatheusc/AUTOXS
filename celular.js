@@ -59,6 +59,9 @@ async function guardarFoto(foto, pasta) {
   return caminho;
 }
 
+// Enviadas que continuam à vista em Nova matéria.
+const TERMINADAS_A_VISTA = 5;
+
 function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
   arquivo = path.join(__dirname, 'celular.json'), porta = PORTA, endereco = '0.0.0.0',
   pastaFotos = path.join(os.tmpdir(), 'autoxs-celular'),
@@ -82,8 +85,14 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
     aoMudarClaude:info => { andamentoClaude = info; aoMudarClaude?.(info); } });
   // Enquanto o lote roda, as abas são dele.
   const livre = () => { if (tarefas.atualizar?.ocupada) throw new Error('Aguarde o Atualizar terminar.'); };
-  // Atualizar e Preencher seguem em trilhas separadas, como no painel.
-  const tarefas = { atualizar:null, preencher:null, video:null };
+  // Atualizar e vídeo têm cada um a sua trilha; as matérias novas têm fila própria.
+  const tarefas = { atualizar:null, video:null };
+  // Matérias mandadas por Nova matéria, na ordem em que chegaram.
+  const novas = [];
+  // As novas usam a mesma aba da consulta de categorias: um trabalho por vez nela.
+  let vez = Promise.resolve();
+  let categorias = null;
+  const naVez = trabalho => { const feito = vez.then(trabalho); vez = feito.catch(() => {}); return feito; };
   // Último vídeo pedido pelo celular. O caminho nunca sai do computador.
   let video = null;
   let processadorVideo = null;
@@ -114,6 +123,44 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
       erro => Object.assign(tarefa, { ocupada:false, ok:false, resultado:erro.message || 'Não foi possível concluir.' }));
   }
 
+  function preencherNaVez(nova) {
+    Object.assign(nova, { estado:'fila', mensagem:'', materiaId:null });
+    void naVez(async () => {
+      if (!novas.includes(nova)) return; // retirada da fila pelo celular
+      nova.estado = 'preenchendo'; nova.mensagem = 'Começando…';
+      const { campos, fotoCaminho, fotoBanco } = nova.dados;
+      let aba = null, completo = false;
+      try {
+        pendentes.lembrarCredito(campos?.titulo, campos?.creditoImagem);
+        // Sem foto anexada, não fica esperando a escolha no computador: ela é
+        // feita na tela Pendentes do celular.
+        const resultado = await enviar({ espaco:'celular', id:nova.pedido, campos, semEsperaDeFoto:true, podeUsar:pendentes.podeReusar,
+          aoAbrir:aberta => { situacaoDasNovas(); aba = aberta; nova.materiaId = pendentes.comecarPreenchimento(aba, nova.titulo); },
+          ...(fotoCaminho ? { fotoCaminho, fotoEscolhida:true, fotoNome:path.basename(fotoCaminho) } : {}),
+          ...(!fotoCaminho && fotoBanco ? { fotoEscolhida:true, fotoBanco:{ id:String(fotoBanco.id), nome:String(fotoBanco.nome || '') } } : {}) },
+        async texto => { nova.mensagem = String(texto).trim(); });
+        const semFoto = (fotoCaminho || fotoBanco) && resultado.foto?.estado !== 'foto-e-metadados-confirmados' &&
+          resultado.foto?.estado !== 'foto-confirmada-metadados-pendentes';
+        completo = true;
+        Object.assign(nova, { estado:'pronta', dados:null, mensagem:[semFoto ? 'A foto não entrou: toque na matéria para escolher outra vez.' : '',
+          ...(resultado.avisos || [])].filter(Boolean).join(' ') });
+      } catch (erro) { Object.assign(nova, { estado:'erro', mensagem:mensagemSimples(erro) }); }
+      finally { if (aba) pendentes.terminarPreenchimento(aba, completo); }
+    });
+  }
+  // O que o celular mostra da fila. Das terminadas, ficam só as últimas.
+  function situacaoDasNovas() {
+    for (const nova of novas) {
+      if (nova.estado !== 'pronta') continue;
+      if (pendentes.foiEnviada(nova.materiaId)) Object.assign(nova, { estado:'enviada', mensagem:'' });
+      else if (nova.sumiu && !pendentes.aberta(nova.materiaId)) Object.assign(nova, { estado:'fechada', mensagem:'' });
+      else nova.sumiu = !pendentes.aberta(nova.materiaId);
+    }
+    const terminadas = novas.filter(n => n.estado === 'enviada' || n.estado === 'fechada');
+    for (const antiga of terminadas.slice(0, -TERMINADAS_A_VISTA)) novas.splice(novas.indexOf(antiga), 1);
+    return novas.map(({ pedido, titulo, estado, mensagem, materiaId }) => ({ pedido, titulo, estado, mensagem, materiaId }));
+  }
+
   // Download e transcrição usam programas instalados à parte no computador.
   const erroDeVideo = mensagem => /No module named|Não foi possível iniciar/i.test(mensagem)
     ? 'Falta instalar: no computador, abra "INSTALAR DOWNLOAD E TRANSCRICAO".' : mensagem;
@@ -137,9 +184,7 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
 
   const acoes = {
     async estado() {
-      const nova = tarefas.preencher;
-      if (nova?.materiaId && pendentes.foiEnviada(nova.materiaId)) Object.assign(nova, { enviada:true, resultado:'Enviada ao site.' });
-      return { execucao, computador:os.hostname(), tarefas, fila:pendentes.fila(), claude:situacaoClaude(), envioSozinho:dados.envioSozinho === true,
+      return { execucao, computador:os.hostname(), tarefas, novas:situacaoDasNovas(), fila:pendentes.fila(), claude:situacaoClaude(), envioSozinho:dados.envioSozinho === true,
         avisos:{ ligado:dados.avisos?.ligado === true, canal:dados.avisos?.canal || '' } };
     },
     async atualizar({ pagina }) {
@@ -153,37 +198,44 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
       return {};
     },
     async identificar({ texto }) { return identificarMateria(texto); },
-    async categorias() { return { categorias:await enviar.listarCategorias('celular') }; },
+    // Guardadas depois da primeira vez, para não esperar a fila a cada matéria.
+    async categorias() {
+      return { categorias:categorias || await naVez(async () => (categorias ||= await enviar.listarCategorias('celular'))) };
+    },
     // Banco de imagens antes de preencher, numa aba só para a consulta.
     async fotosNovas({ titulo, termo, inicio }) {
       if (!seletorFotos) throw new Error('Reinicie o AutoXS para pesquisar fotos por aqui.');
       if (!String(titulo || '').trim()) throw new Error('Preencha o título antes de pesquisar a foto.');
       return seletorFotos.usar(aba => buscarFotos(aba, { titulo, termo, inicio }));
     },
+    // Entra na fila e responde na hora; o computador preenche uma por vez.
     async preencher({ id, campos, foto, fotoBanco, ilustrativa }) {
+      const pedido = id || randomUUID();
+      // O mesmo pedido repetido (toque duplo, rede ruim) não vira duas matérias.
+      if (novas.some(n => n.pedido === pedido)) return {};
       if (fotoBanco && !/^\d+$/.test(String(fotoBanco.id))) throw new Error('Escolha a foto do banco outra vez.');
-      const fotoCaminho = await guardarFoto(foto, pastaFotos);
-      if (ilustrativa === true && (fotoCaminho || fotoBanco))
-        campos = { ...campos, legendaImagem:legendaDoTitulo(String(campos?.titulo || '').trim() || campos?.legendaImagem || '', true) };
-      iniciarTarefa('preencher', `Preencher: ${String(campos?.titulo || 'matéria').slice(0, 80)}`, async progresso => {
-        tarefas.preencher.pedido = id;
-        pendentes.lembrarCredito(campos?.titulo, campos?.creditoImagem);
-        // Sem foto anexada, não fica esperando a escolha no computador: ela é
-        // feita na tela Pendentes do celular.
-        let aba = null, materiaId = null, completo = false;
-        const aoAbrir = aberta => { aba = aberta; materiaId = pendentes.comecarPreenchimento(aba, String(campos?.titulo || 'Matéria')); };
-        try {
-          const resultado = await enviar({ aoAbrir, espaco:'celular', id:id || randomUUID(), campos, semEsperaDeFoto:true,
-            ...(fotoCaminho ? { fotoCaminho, fotoEscolhida:true, fotoNome:path.basename(fotoCaminho) } : {}),
-            ...(!fotoCaminho && fotoBanco ? { fotoEscolhida:true, fotoBanco:{ id:String(fotoBanco.id), nome:String(fotoBanco.nome || '') } } : {}) }, progresso);
-          const semFoto = (fotoCaminho || fotoBanco) && resultado.foto?.estado !== 'foto-e-metadados-confirmados' &&
-            resultado.foto?.estado !== 'foto-confirmada-metadados-pendentes';
-          completo = true;
-          tarefas.preencher.materiaId = materiaId;
-          return ['Formulário preenchido.', semFoto ? 'A foto não entrou: toque na matéria para escolher outra vez.' : 'Confira e envie.',
-            ...(resultado.avisos || [])].join(' ');
-        } finally { if (aba) pendentes.terminarPreenchimento(aba, completo); }
-      });
+      const nova = { pedido, titulo:String(campos?.titulo || 'Matéria sem título').slice(0, 200), estado:'fila', mensagem:'' };
+      novas.push(nova);
+      try {
+        const fotoCaminho = await guardarFoto(foto, pastaFotos);
+        if (ilustrativa === true && (fotoCaminho || fotoBanco))
+          campos = { ...campos, legendaImagem:legendaDoTitulo(String(campos?.titulo || '').trim() || campos?.legendaImagem || '', true) };
+        nova.dados = { campos, fotoCaminho, fotoBanco };
+      } catch (erro) { novas.splice(novas.indexOf(nova), 1); throw erro; }
+      preencherNaVez(nova);
+      return {};
+    },
+    async repetirNova({ pedido }) {
+      const nova = novas.find(n => n.pedido === pedido);
+      if (nova?.estado !== 'erro') return {};
+      preencherNaVez(nova);
+      return {};
+    },
+    async tirarNova({ pedido }) {
+      const nova = novas.find(n => n.pedido === pedido);
+      if (!nova) return {};
+      if (nova.estado !== 'fila' && nova.estado !== 'erro') throw new Error('O computador já começou esta matéria.');
+      novas.splice(novas.indexOf(nova), 1);
       return {};
     },
     async pendentes() { livre(); return { materias:await pendentes.pendentes(), avisoClaude:pendentes.avisoClaude() }; },

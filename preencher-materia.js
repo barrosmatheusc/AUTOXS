@@ -123,9 +123,16 @@ function criarEnvioIndividual(context, garantirLogin, prepararFotos, criarAba, a
   // apagaria o formulário e deixaria a matéria fora da Seleção de Links.
   const aguardandoPostagem = new Map();
   const MAXIMO_AGUARDANDO = 3;
+  const abertas = new Set();
+  async function novaAba() {
+    const aba = await criarAba();
+    abertas.add(aba);
+    aba.once('close', () => abertas.delete(aba));
+    return aba;
+  }
   async function obterAba() {
     if (!abaAdicionar || abaAdicionar.isClosed()) {
-      abaAdicionar = await criarAba();
+      abaAdicionar = await novaAba();
       ultimoEnvio = null;
     }
     return abaAdicionar;
@@ -165,9 +172,18 @@ function criarEnvioIndividual(context, garantirLogin, prepararFotos, criarAba, a
     // ainda espera a postagem, continua aberta e acompanhada, e esta matéria vai
     // para outra aba; passando do limite de abas à espera, a atual cede o lugar.
     const esperando = aguardandoPostagem.get(aba);
-    if (esperando) {
+    if (entrada.podeUsar) {
+      // Fila do celular: nunca toma o lugar de uma matéria ainda não enviada.
+      // Aproveita uma aba já livre ou abre outra.
+      const serve = p => !p.isClosed() && !aguardandoPostagem.has(p) && entrada.podeUsar(p);
+      if (!serve(aba)) {
+        const vaga = [...abertas].find(serve);
+        reutilizada = Boolean(vaga);
+        aba = abaAdicionar = vaga || await novaAba();
+      }
+    } else if (esperando) {
       if (aguardandoPostagem.size < MAXIMO_AGUARDANDO) {
-        abaAdicionar = await criarAba();
+        abaAdicionar = await novaAba();
         aba = abaAdicionar;
         reutilizada = false;
       } else {

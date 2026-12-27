@@ -36,6 +36,9 @@ h2 { font-size: 18px; margin: 14px 0 8px; }
 :is(#p-lista, #m-pronta) .enviar { margin: 0; padding: 13px; text-align: center; background: #a2edc5; color: #10281b; border: 1px solid #a2edc5; border-radius: 0 0 12px 12px; }
 :is(#p-lista, #m-pronta) .sozinha { border-radius: 12px; border-bottom: 1px solid #a2edc5; }
 #m-pronta .pendente { margin-bottom: 14px; }
+#m-pronta .nova { padding: 14px 16px; background: #1b2824; border: 1px solid #35473e; border-radius: 12px; overflow-wrap: anywhere; }
+#m-pronta .nova[data-estado=erro] { border-color: #ffbbb5; }
+#m-pronta .nova button { margin: 12px 0 0; text-align: center; }
 /* Sempre à vista, mesmo com a redação comprida. */
 #r-enviar { position: sticky; bottom: calc(72px + env(safe-area-inset-bottom)); }
 #r-sem-foto { background: #38270f; border: 1px solid #ffb86b; color: #ffe0a1; border-radius: 10px; padding: 12px; margin: 0 0 12px; }
@@ -315,7 +318,7 @@ async function agir(botao, tarefa) {
 async function acompanhar() {
   if ($('#app').hidden || document.hidden || reiniciando) return;
   try {
-    const { tarefas, fila, claude, envioSozinho, avisos, ...resto } = await pedir('estado');
+    const { tarefas, novas:lista, fila, claude, envioSozinho, avisos, ...resto } = await pedir('estado');
     computador = resto.computador || ''; if (!reiniciando) mostrarConexao(true);
     if (!$('#envio-sozinho').disabled) $('#envio-sozinho').checked = envioSozinho;
     if (!$('#avisos').disabled) mostrarAvisos(avisos);
@@ -324,11 +327,11 @@ async function acompanhar() {
     $('#claude-estado').textContent = claude.instalado ? (claude.ligado && claude.envia ? 'A matéria com chapéu e foto do Claude vai para o site sem ninguém conferir.' : 'Você confere cada foto antes de enviar.') : 'Falta ligar: no computador, abra "LIGAR CLAUDE NAS FOTOS".';
     claudePronto = claude.instalado;
     $('#fotos-claude').hidden = fotoNova || !claudePronto;
-    mostrarPreenchida(tarefas.preencher, fila);
+    mostrarNovas(lista, fila);
     mostrarVideo(tarefas.video);
     // A fila andou: atualiza a lista sem tirar a pessoa de onde está.
     if (fila !== filaVista) { filaVista = fila; if (atual === null && !$('[data-aba=pendentes]').hidden) listarPendentes(true); }
-    $('#tarefas').replaceChildren(...Object.values(tarefas).filter(Boolean).map(t => {
+    $('#tarefas').replaceChildren(...[...Object.values(tarefas), resumoDasNovas()].filter(Boolean).map(t => {
       const caixa = document.createElement('div'); caixa.className = 'cartao tarefa';
       if (t.ok === false) caixa.dataset.ok = 'false';
       const nome = document.createElement('strong'); nome.textContent = (t.ocupada ? '⏳ ' : t.ok ? '✅ ' : '⚠️ ') + t.rotulo;
@@ -357,7 +360,8 @@ for (const botao of document.querySelectorAll('[data-pagina]')) botao.onclick = 
   agir(botao, async () => { await pedir('atualizar', { pagina:Number(botao.dataset.pagina) }); await acompanhar(); });
 };
 $('#reiniciar').onclick = e => {
-  if (!confirm('Reiniciar o AutoXS? Ele fecha por completo no computador e abre de novo. As matérias abertas lá, o que estiver em andamento e o texto desta página serão perdidos.')) return;
+  const faltam = novas.filter(n => ['fila', 'preenchendo', 'erro'].includes(n.estado)).length;
+  if (!confirm((faltam ? `Ainda há ${faltam} em Nova matéria que o computador não preencheu, e o texto será perdido.\n\n` : '') + 'Reiniciar o AutoXS? Ele fecha por completo no computador e abre de novo. As matérias abertas lá, o que estiver em andamento e o texto desta página serão perdidos.')) return;
   agir(e.target, async () => {
     const { execucao } = await pedir('estado');
     await pedir('reiniciar');
@@ -433,16 +437,17 @@ $('#revisao').onsubmit = e => {
   agir($('#preencher'), async () => {
     const campos = { ...identificada.campos };
     for (const chave of ['categoria','chapeu','titulo','bigode','autor','redacao']) campos[chave] = $('#' + chave).value;
-    const texto = $('#texto').value;
-    await pedir('preencher', { id:identificada.id, campos, foto:await lerFoto($('#foto').files[0]),
+    const texto = $('#texto').value, pedido = identificada.id;
+    await pedir('preencher', { id:pedido, campos, foto:await lerFoto($('#foto').files[0]),
       fotoBanco:fotoDoBanco && { id:fotoDoBanco.id, nome:fotoDoBanco.nome }, ilustrativa:$('#n-ilustrativa').checked });
-    textoPreenchido = texto;
-    scrollTo(0, 0); // o andamento e o botão de enviar ficam no alto
+    limparNova(pedido, texto);
+    scrollTo(0, 0); // a fila e os botões de enviar ficam no alto
     await acompanhar();
+    avisar('📥 Matéria na fila do computador. Já pode colar a próxima.');
   });
 };
 // Foto da nova matéria: do banco de imagens ou do celular, uma só.
-let fotoDoBanco = null, previa = '', textoPreenchido = '';
+let fotoDoBanco = null, previa = '';
 function usarFotoNova(foto, arquivo) {
   fotoDoBanco = foto;
   if (!arquivo) $('#foto').value = '';
@@ -458,11 +463,12 @@ function usarFotoNova(foto, arquivo) {
 $('#n-celular').onclick = () => $('#foto').click();
 $('#foto').onchange = () => { const arquivo = $('#foto').files[0]; if (arquivo) usarFotoNova(null, arquivo); };
 $('#n-tirar').onclick = () => usarFotoNova(null);
-// Enviada: deixa a tela livre, a não ser que já haja outra matéria nela.
-function limparNova(pedido) {
-  if (!identificada || identificada.id !== pedido || $('#texto').value !== textoPreenchido) return;
-  fecharBuscaNova(); identificada = null; textoPreenchido = '';
-  $('#texto').value = ''; $('#revisao').reset(); $('#revisao').hidden = true; usarFotoNova(null);
+// Na fila do computador: deixa a tela livre para a próxima matéria.
+function limparNova(pedido, texto) {
+  if (identificada?.id !== pedido) return;
+  fecharBuscaNova(); identificada = null;
+  if ($('#texto').value === texto) $('#texto').value = '';
+  $('#revisao').reset(); $('#revisao').hidden = true; usarFotoNova(null);
 }
 async function copiar(texto) {
   if (navigator.clipboard) return navigator.clipboard.writeText(texto);
@@ -668,7 +674,6 @@ function linhaPendente(item) {
       if (!confirm('Enviar ao site?\n\n' + item.titulo)) return;
       agir(enviar, async () => {
         await pedir('enviar', { id:item.id, direto:true, titulo:item.titulo });
-        if (preenchida?.materiaId === item.id) limparNova(preenchida.pedido);
         await deixarNaFila('📥 Envio na fila do computador. A matéria sai da lista quando o site confirmar.');
       });
     };
@@ -676,22 +681,58 @@ function linhaPendente(item) {
   }
   return linha;
 }
-// Nova matéria: terminado o preenchimento, dá para enviar ou revisar ali mesmo.
-let preenchidaVista = '', buscandoPreenchida = false, preenchida = null;
-async function mostrarPreenchida(tarefa, fila) {
-  preenchida = tarefa;
-  if (tarefa?.enviada) limparNova(tarefa.pedido);
-  const id = tarefa && !tarefa.ocupada && tarefa.materiaId;
-  const vista = id ? id + '|' + fila : '';
-  if (vista === preenchidaVista || buscandoPreenchida) return;
-  if (!id) { preenchidaVista = ''; return $('#m-pronta').replaceChildren(); }
-  buscandoPreenchida = true;
+// Nova matéria: a fila do computador, com enviar e revisar ali mesmo.
+const linhasNovas = new Map();
+let novas = [], novasVistas = '', buscandoNovas = false;
+function cartaoNova(nova, frente) {
+  const linha = document.createElement('div'); linha.className = 'pendente nova'; linha.dataset.estado = nova.estado;
+  const titulo = document.createElement('strong'); titulo.textContent = nova.titulo;
+  const texto = document.createElement('small');
+  texto.textContent = { fila:frente ? `📥 Na fila, ${frente} na frente` : '📥 Na fila, é a próxima', preenchendo:'⏳ ' + (nova.mensagem || 'Preenchendo…'),
+    erro:'⚠️ ' + nova.mensagem, enviada:'✅ Enviada ao site.', fechada:'Saiu da tela do computador: foi enviada ou fechada por lá.',
+    pronta:'✅ Preenchida. Quando o Atualizar terminar, dá para enviar.' }[nova.estado];
+  linha.append(titulo, texto);
+  const botao = (nome, acao, pergunta) => {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'sec'; b.textContent = nome;
+    b.onclick = () => { if (!pergunta || confirm(pergunta)) agir(b, async () => { await pedir(acao, { pedido:nova.pedido }); await acompanhar(); }); };
+    linha.append(b);
+  };
+  if (nova.estado === 'erro') botao('Tentar de novo', 'repetirNova');
+  if (nova.estado === 'fila' || nova.estado === 'erro') botao('Tirar da fila', 'tirarNova', 'Tirar da fila? O texto desta matéria será perdido.\n\n' + nova.titulo);
+  return linha;
+}
+async function mostrarNovas(lista, fila) {
+  novas = lista;
+  const vistas = JSON.stringify([lista, fila]);
+  if (vistas === novasVistas || buscandoNovas) return;
+  buscandoNovas = true;
   try {
-    const { materias } = await pedir('pendentes');
-    $('#m-pronta').replaceChildren(...materias.filter(m => m.id === id).map(linhaPendente));
-    preenchidaVista = vista;
-  } catch { /* Atualizar em andamento: tenta de novo na próxima volta. */ }
-  finally { buscandoPreenchida = false; }
+    let materias = [], falhou = false;
+    if (lista.some(n => n.estado === 'pronta')) ({ materias } = await pedir('pendentes').catch(() => { falhou = true; return { materias:[] }; }));
+    let frente = 0;
+    const nos = lista.map(nova => {
+      const item = nova.estado === 'pronta' && materias.find(m => m.id === nova.materiaId);
+      const dados = item ? { ...item, falha:[item.falha, nova.mensagem].filter(Boolean).join(' ') } : null;
+      const marca = JSON.stringify([nova, dados, frente]);
+      // Só troca a linha que mudou, para não tirar o botão debaixo do dedo.
+      let linha = linhasNovas.get(nova.pedido);
+      if (linha?.marca !== marca) linhasNovas.set(nova.pedido, linha = { marca, no:dados ? linhaPendente(dados) : cartaoNova(nova, frente) });
+      if (nova.estado === 'fila' || nova.estado === 'preenchendo') frente++;
+      return linha.no;
+    });
+    for (const pedido of linhasNovas.keys()) if (!lista.some(n => n.pedido === pedido)) linhasNovas.delete(pedido);
+    const caixa = $('#m-pronta');
+    if (caixa.children.length !== nos.length || nos.some((no, i) => caixa.children[i] !== no)) caixa.replaceChildren(...nos);
+    // Atualizar em andamento: tenta de novo na próxima volta.
+    novasVistas = falhou ? '' : vistas;
+  } finally { buscandoNovas = false; }
+}
+function resumoDasNovas() {
+  const conta = estado => novas.filter(n => n.estado === estado).length;
+  const andando = conta('fila') + conta('preenchendo'), erro = conta('erro');
+  if (!andando && !erro || !$('[data-aba=materia]').hidden) return null;
+  return { rotulo:'Nova matéria', ocupada:andando > 0, ok:!erro, resultado:`${erro} com erro. Abra Nova matéria para tentar de novo.`,
+    mensagens:[[`${andando} na fila do computador`, erro && `${erro} com erro`].filter(Boolean).join(', ')] };
 }
 // Volta à lista depois de mandar um trabalho para a fila do computador.
 async function deixarNaFila(mensagem) { await listarPendentes(); avisar(mensagem); }

@@ -48,7 +48,7 @@ function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS, es
   const comFotoDoCelular = new WeakSet();
   // Nova matéria: enquanto o computador preenche, a aba não pode ser enviada.
   const preenchendo = new Map();
-  const incompletas = new WeakSet();
+  const incompletas = new WeakSet(), completas = new WeakSet();
   // Título já enviado em cada aba: o formulário pode continuar aberto depois.
   const enviadas = new Map();
   let contador = 0;
@@ -512,16 +512,30 @@ function criarPendentes({ abas, lerSituacao, enviarPagina, origens = ORIGENS, es
     fotoNoComputador,
     fotoDoClaude:async aba => Boolean(await escolhaAtual(aba)),
     comecarPreenchimento(aba, titulo) {
-      const id = idDe(aba);
-      preenchendo.set(id, titulo); incompletas.delete(aba); enviadas.delete(id); trabalhos.delete(id); conferidas.delete(id);
+      // A aba pode ser a de uma matéria já enviada: esta ganha número próprio.
+      const antigo = ids.get(aba);
+      preenchendo.delete(antigo); conferidas.delete(antigo); semSucesso.delete(antigo); trabalhos.delete(antigo);
+      ids.set(aba, ++contador);
+      const id = contador;
+      preenchendo.set(id, titulo); incompletas.delete(aba); completas.delete(aba); escolhas.delete(aba); comFotoDoCelular.delete(aba);
       revisao++;
       return id;
     },
     terminarPreenchimento(aba, completo) {
-      if (!completo) incompletas.add(aba);
+      if (completo) completas.add(aba); else incompletas.add(aba);
       preenchendo.delete(idDe(aba)); revisao++;
     },
     foiEnviada:id => enviadas.has(id),
+    // A aba serve para outra matéria nova? Não, se há trabalho nela, se a matéria
+    // de lá ainda não foi enviada ou se alguém está editando outra no computador.
+    podeReusar(aba) {
+      const id = idDe(aba);
+      if (ocupadas.has(aba) || naFila(id) || preenchendo.has(id)) return false;
+      if (!permitida(aba)) return true;
+      return /^\/news\/add/.test(new URL(aba.url()).pathname) && (!completas.has(aba) || enviadas.has(id));
+    },
+    // Ainda há formulário ou trabalho desta matéria no computador?
+    aberta:id => naFila(id) || preenchendo.has(id) || abas().some(aba => permitida(aba) && idDe(aba) === id),
     ocupada:() => [...trabalhos].some(([id, t]) => naFila(id) && !t.claude),
     fila:() => [...trabalhos].map(([id, t]) => [id, t.faltam, t.rotulo, t.fim].join(':')).join('|') + '#' + revisao,
     async enfileirar(acao, pedido) {
