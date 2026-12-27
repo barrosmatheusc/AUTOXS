@@ -405,7 +405,8 @@ test('revisão: depois de enviar, abre a próxima pronta e no fim volta para a l
   }
   await celular.locator('#r-enviar').click();
   await celular.locator('#p-lista .pendente').filter({ hasText:'Sem chapéu' }).waitFor({ timeout:15000 });
-  assert.match(await celular.locator('#aviso').textContent(), /Não há outra pronta/);
+  // O aviso chega depois que a lista nova carrega.
+  await celular.waitForFunction(() => /Não há outra pronta/.test(document.querySelector('#aviso').textContent));
   for (let i = 0; i < 200 && envios.length < 3; i++) await new Promise(r => setTimeout(r, 30));
   assert.deepEqual(envios, ['3', '4', '1']);
 });
