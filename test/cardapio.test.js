@@ -44,7 +44,7 @@ async function cms({ recusar = false, ignorar = false } = {}) {
       capa[site.numero][chave] = { ...materias[key] };
     }
   }
-  materias['Post-900'] = { key:'Post-900', title:'Matéria nova & boa', hat:'NOVO', subtitle:'Sub novo', publish_date:'29/12/2026 11:00:00' };
+  materias['Post-900'] = { key:'Post-900', title:'Matéria nova & boa', hat:'NOVO', subtitle:'Sub novo', publish_date:'29/12/2026 11:00:00', image:{ small:'https://cms.test/foto.jpg' } };
   const estado = { logado:true, logins:0, abertas:0 };
   const escapar = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;');
   await context.route('https://cms.test/**', async rota => {
@@ -55,7 +55,9 @@ async function cms({ recusar = false, ignorar = false } = {}) {
     const [, , id, acao] = url.pathname.split('/');
     if (acao === 'ajax') {
       const termo = url.searchParams.get('query').toLowerCase();
-      return rota.fulfill({ json:{ items:Object.values(materias).filter(m => m.title.toLowerCase().includes(termo)), nextPage:null } });
+      const pagina = Number(url.searchParams.get('page')) || 1;
+      const achadas = Object.values(materias).reverse().filter(m => m.title.toLowerCase().includes(termo));
+      return rota.fulfill({ json:{ items:achadas.slice((pagina - 1) * 20, pagina * 20), nextPage:achadas.length > pagina * 20 ? pagina + 1 : null } });
     }
     if (acao === 'save') {
       const { blocos } = pedido.postDataJSON(); posts.push({ id, blocos });
@@ -143,6 +145,7 @@ test('no celular: comando, toque em dois campos, botão nos Links e desfazer', a
   const endereco = (await controle.ligar()).enderecos[0].url;
   const celular = await browser.newContext({ viewport:{ width:390, height:844 }, hasTouch:true });
   t.after(async () => { await celular.close(); await controle.encerrar(); await s.context.close(); await fs.rm(pasta, { recursive:true, force:true }); });
+  await celular.route('https://cms.test/**', rota => rota.fulfill({ status:200, contentType:'image/svg+xml', body:'<svg xmlns="http://www.w3.org/2000/svg" width="76" height="57"><rect width="76" height="57" fill="#48a"/></svg>' }));
   const tela = await celular.newPage();
   tela.on('dialog', d => d.accept());
   const erros = []; tela.on('pageerror', e => erros.push(e.message));
@@ -153,18 +156,43 @@ test('no celular: comando, toque em dois campos, botão nos Links e desfazer', a
   assert.equal(await tela.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   const salva = async n => { for (let i = 0; i < 100 && s.posts.length < n; i++) await tela.waitForTimeout(50); assert.equal(s.posts.length, n); };
 
+  // Colocar: últimas matérias, pesquisa pelo título e o mesmo destaque nos dois sites.
+  await tela.locator('#c-lista button').first().waitFor();
+  assert.equal(await tela.locator('#c-lista button').count(), 20);
+  assert.match(await tela.locator('#c-lista button').first().innerText(), /Matéria nova & boa/);
+  assert.equal(await tela.locator('#c-sites').isVisible(), false);
+  await foto('0-ultimas');
+  await tela.click('#c-mais');
+  await tela.waitForFunction(() => document.querySelectorAll('#c-lista button').length > 20);
+  await tela.fill('#c-titulo', 'NOVA & boa'); await tela.click('#c-pesquisa button');
+  await tela.waitForFunction(() => document.querySelectorAll('#c-lista button').length === 1);
+  await tela.click('#c-lista button');
+  await tela.click('[data-site=agreste]'); await tela.click('[data-campo=c3]');
+  await tela.locator('#c-plano').waitFor(); await tela.click('#c-salvar'); await salva(1);
+  assert.equal(s.capa[1].homec03.key, 'Post-900');
+  await tela.waitForFunction(() => /outro site/.test(document.querySelector('#aviso').textContent));
+  await foto('0-outro-site');
+  await tela.locator('#c-desfazer').waitFor();
+  await tela.click('[data-site=sertao]'); await tela.click('[data-campo="destaque 5"]');
+  await tela.locator('#c-plano').waitFor(); await tela.click('#c-salvar'); await salva(2);
+  assert.equal(s.capa[3].mini1_02.key, 'Post-900');
+  await tela.locator('#c-desfazer').waitFor(); await tela.click('#c-desfazer'); await salva(3);
+  assert.notEqual(s.capa[3].mini1_02.key, 'Post-900');
+  await tela.waitForFunction(() => /✅ Salvar a capa/.test(document.querySelector('#tarefas').textContent));
+
+  await tela.click('[data-modo=trocar]');
   const manchete = s.capa[3].manchete.key, slide = s.capa[3].slide01.key;
   await tela.fill('#c-texto', 'trocar a manchete pelo slide 1 no sertão');
   await foto('1-comando');
   await tela.click('#c-comando button');
   await tela.locator('#c-plano').waitFor();
   await foto('2-como-fica');
-  assert.equal(s.posts.length, 0);
-  await tela.click('#c-salvar'); await salva(1);
+  assert.equal(s.posts.length, 3);
+  await tela.click('#c-salvar'); await salva(4);
   assert.equal(s.capa[3].manchete.key, slide);
   await tela.locator('#c-desfazer').waitFor();
   await foto('3-salva');
-  await tela.click('#c-desfazer'); await salva(2);
+  await tela.click('#c-desfazer'); await salva(5);
   assert.equal(s.capa[3].manchete.key, manchete);
 
   await tela.click('[data-site=agreste]');
@@ -181,7 +209,7 @@ test('no celular: comando, toque em dois campos, botão nos Links e desfazer', a
   await tela.click('[data-campo="destaque 7"]');
   await tela.locator('#c-plano').waitFor();
   await foto('5-materia-nova');
-  await tela.click('#c-salvar'); await salva(3);
+  await tela.click('#c-salvar'); await salva(6);
   assert.equal(s.capa[3].mini1_04.key, 'Post-900');
   assert.deepEqual(erros, []);
 });

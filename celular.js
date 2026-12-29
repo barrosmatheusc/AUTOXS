@@ -279,6 +279,7 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
     },
     async capa({ site }) { return daCapa().ler(site); },
     async capaBuscar(pedido) { return daCapa().buscar(pedido); },
+    async capaUltimas(pedido) { return daCapa().ultimas(pedido); },
     async capaPlanejar(pedido) { return daCapa().planejar(pedido); },
     async capaComando({ texto }) { return daCapa().comando(texto); },
     async capaSalvar({ plano }) {

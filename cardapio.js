@@ -137,16 +137,18 @@ function criarCardapio({ criarAba, garantirLogin, origem = ORIGEM, espera = 6000
     return SITES[site].campos.filter(c => lidos[c.chave]).map(c => ({ ...c, ...lidos[c.chave] }));
   }
 
-  async function pesquisar(aba, termo) {
-    const resposta = await aba.evaluate(async query => {
+  async function consultar(aba, termo, pagina) {
+    const resposta = await aba.evaluate(async ({ query, page }) => {
       const url = new URL(document.querySelector('#cardapio').getAttribute('data-url-ajax'), location.href);
-      url.search = new URLSearchParams({ model:'News', id:'', query });
+      url.search = new URLSearchParams({ model:'News', id:'', query, ...(page > 1 ? { page } : {}) });
       const r = await fetch(url, { headers:{ 'X-Requested-With':'XMLHttpRequest', Accept:'application/json' } });
       return r.ok ? r.json() : null;
-    }, termo);
+    }, { query:termo, page:pagina });
     if (!resposta) throw new Error('A busca do Cardápio falhou. Tente de novo.');
-    return (resposta.items || (Array.isArray(resposta) ? resposta : [])).filter(i => /^Post-\d+$/.test(i?.key || ''));
+    return { itens:(resposta.items || (Array.isArray(resposta) ? resposta : [])).filter(i => /^Post-\d+$/.test(i?.key || '')),
+      proxima:Number(resposta.nextPage) || 0 };
   }
+  const pesquisar = async (aba, termo) => (await consultar(aba, termo)).itens;
 
   // O título da capa pode ter sido encurtado à mão: tenta também um pedaço dele.
   async function acharItem(aba, materia, titulo) {
@@ -212,7 +214,8 @@ function criarCardapio({ criarAba, garantirLogin, origem = ORIGEM, espera = 6000
       return mostrar(plano, guardar(plano));
     });
   }
-  const resumir = i => ({ materia:i.key, titulo:String(i.title || ''), data:String(i.publish_date || '') });
+  const resumir = i => ({ materia:i.key, titulo:String(i.title || ''), data:String(i.publish_date || '').slice(0, 16),
+    imagem:/^https:\/\//.test(i.image?.small || '') ? i.image.small : '' });
 
   // Só salva o que foi mostrado, e só se a capa ainda for a mesma.
   async function salvar(id) {
@@ -256,6 +259,11 @@ function criarCardapio({ criarAba, garantirLogin, origem = ORIGEM, espera = 6000
       if (!String(termo || '').trim()) throw new Error('Escreva uma palavra do título.');
       return usar(site, async aba => ({ opcoes:(await pesquisar(aba, String(termo).trim())).map(resumir) }));
     },
+    // A lista do lado do Cardápio, igual para todos os sites. Sem termo, as últimas.
+    ultimas:({ termo, pagina } = {}) => usar('agreste', async aba => {
+      const { itens, proxima } = await consultar(aba, String(termo || '').trim(), Math.max(1, Math.floor(Number(pagina)) || 1));
+      return { materias:itens.map(resumir), proxima };
+    }),
     planejar,
     comando:texto => planejar(interpretarComando(texto)),
     salvar

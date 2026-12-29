@@ -28,6 +28,10 @@ nav button { margin: 0; padding: 12px 0; font-size: 11px; }
 :is(#c-campos, #c-opcoes) small { display: block; color: #a2edc5; font-weight: 600; margin-bottom: 4px; }
 #c-campos button[aria-pressed="true"] { border: 2px solid #a2edc5; background: #17342a; }
 #c-desfazer { margin: 0 0 14px; }
+#c-modos { margin-bottom: 14px; } #c-modos button { margin: 0; }
+#c-lista button { display: flex; align-items: center; gap: 12px; text-align: left; background: #13201a; color: #edf5f1; border: 1px solid #35473e; margin-top: 8px; padding: 8px; font-size: 15px; font-weight: 400; line-height: 1.35; }
+#c-lista img { flex: none; width: 76px; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 7px; background: #0c1411; }
+#c-lista span { min-width: 0; overflow-wrap: anywhere; } #c-lista small { display: block; color: #8fa99b; font-size: 12px; margin-bottom: 2px; }
 .mudanca { padding: 12px 0; border-top: 1px solid #35473e; overflow-wrap: anywhere; line-height: 1.4; }
 .mudanca s { display: block; margin: 4px 0; color: #8fa99b; font-size: 14px; }
 .tarefa { font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
@@ -251,16 +255,24 @@ section:has(#p-materia:not([hidden])) #p-sozinho { display: none; }
     </div>
     <div id="c-inicio">
       <button class="sec" type="button" id="c-desfazer" hidden>Desfazer a última troca</button>
-      <form id="c-comando" class="cartao">
+      <div class="dupla" id="c-modos"><button type="button" data-modo="colocar">Colocar matéria</button><button class="sec" type="button" data-modo="trocar">Trocar de lugar</button></div>
+      <div id="c-ultimas" class="cartao">
+        <strong>Últimas matérias</strong>
+        <form id="c-pesquisa"><input id="c-titulo" type="search" maxlength="200" style="margin-top:10px" placeholder="Pesquisar pelo título" aria-label="Pesquisar pelo título"><button>Pesquisar</button></form>
+        <p class="dica" id="c-lista-estado" style="margin:12px 0 0" role="status"></p>
+        <div id="c-lista"></div>
+        <button class="sec" type="button" id="c-mais" hidden>Mais matérias</button>
+      </div>
+      <form id="c-comando" class="cartao" hidden>
         <label for="c-texto" style="margin-top:0">O que devo trocar?</label>
         <textarea id="c-texto" rows="2" placeholder="trocar a manchete pelo slide 1 no sertão" required></textarea>
         <button>Ver como fica</button>
       </form>
       <div id="c-nova" class="cartao" hidden>
         <strong>Colocar na capa</strong><p class="tarefa" id="c-nova-titulo"></p>
-        <button class="sec" type="button" id="c-nova-tirar">Desistir</button>
+        <button class="sec" type="button" id="c-nova-tirar">Escolher outra matéria</button>
       </div>
-      <div class="dupla"><button class="sec" type="button" data-site="sertao">Sertão</button><button class="sec" type="button" data-site="agreste">Agreste</button></div>
+      <div class="dupla" id="c-sites" hidden><button class="sec" type="button" data-site="sertao">Sertão</button><button class="sec" type="button" data-site="agreste">Agreste</button></div>
       <form id="c-busca" class="cartao" style="margin-top:14px" hidden>
         <strong id="c-escolhido"></strong>
         <p class="dica" style="margin-top:6px">Toque em outro campo para os dois trocarem de lugar, ou busque uma matéria para colocar aqui.</p>
@@ -550,7 +562,7 @@ $('#carregar-links').onclick = e => agir(e.target, async () => {
       } else abrirWhatsapp(texto);
     });
     const capa = document.createElement('button'); capa.type = 'button'; capa.className = 'sec'; capa.textContent = 'Colocar na capa';
-    capa.onclick = () => levarParaCapa(m.titulo);
+    capa.onclick = () => levarParaCapa({ titulo:m.titulo });
     capa.hidden = !m.titulo;
     item.append(titulo, botao, capa); return item;
   }));
@@ -558,7 +570,7 @@ $('#carregar-links').onclick = e => agir(e.target, async () => {
 });
 
 // Capa: nada vai ao site antes de a pessoa ver como fica e tocar em salvar.
-let siteCapa = '', campoCapa = '', materiaCapa = '', planoCapa = '', desfazerCapa = '', capaOcupada = false;
+let siteCapa = '', campoCapa = '', materiaCapa = null, modoCapa = 'colocar', planoCapa = '', desfazerCapa = '', capaOcupada = false;
 const estadoCapa = texto => { $('#c-estado').textContent = texto || ''; };
 async function naCapa(aviso, tarefa) {
   if (capaOcupada) return;
@@ -608,7 +620,7 @@ const abrirCapa = site => naCapa('Abrindo a capa no computador…', async () => 
     botao.append(rotulo, titulo || '(vazio)');
     botao.onclick = () => {
       if (capaOcupada) return;
-      if (materiaCapa) return naCapa('Montando a troca…', async () => mostrarPlano(await pedir('capaPlanejar', { site, para:nome, titulo:materiaCapa })));
+      if (materiaCapa) return naCapa('Montando a troca…', async () => mostrarPlano(await pedir('capaPlanejar', { site, para:nome, ...materiaCapa })));
       if (!campoCapa || campoCapa === nome) return escolherCampo(campoCapa ? '' : nome);
       naCapa('Montando a troca…', async () => mostrarPlano(await pedir('capaPlanejar', { site, de:campoCapa, para:nome })));
     };
@@ -617,13 +629,64 @@ const abrirCapa = site => naCapa('Abrindo a capa no computador…', async () => 
   escolherCampo('');
 });
 for (const botao of document.querySelectorAll('[data-site]')) botao.onclick = () => abrirCapa(botao.dataset.site);
-function levarParaCapa(titulo) {
-  $('[data-ir=capa]').click(); fecharPlano(); escolherCampo('');
-  materiaCapa = titulo; $('#c-nova-titulo').textContent = titulo; $('#c-nova').hidden = false; $('#c-comando').hidden = true;
-  avisar(siteCapa ? 'Toque no campo para onde ela vai.' : 'Escolha o site e depois o campo para onde ela vai.'); scrollTo(0, 0);
+// Dois caminhos: colocar uma matéria da lista, ou trocar o que já está na capa.
+function desenharCapa() {
+  const trocar = modoCapa === 'trocar';
+  for (const botao of document.querySelectorAll('[data-modo]')) botao.classList.toggle('sec', botao.dataset.modo !== modoCapa);
+  $('#c-comando').hidden = !trocar;
+  $('#c-ultimas').hidden = trocar || Boolean(materiaCapa);
+  $('#c-nova').hidden = !materiaCapa; $('#c-nova-titulo').textContent = materiaCapa?.titulo || '';
+  $('#c-sites').hidden = $('#c-campos').hidden = !trocar && !materiaCapa;
 }
-function soltarMateria() { materiaCapa = ''; $('#c-nova').hidden = true; $('#c-comando').hidden = false; }
-$('#c-nova-tirar').onclick = () => { soltarMateria(); avisar(''); };
+function fecharSite() {
+  siteCapa = ''; escolherCampo(''); $('#c-campos').replaceChildren();
+  for (const botao of document.querySelectorAll('[data-site]')) botao.classList.add('sec');
+}
+function levarParaCapa(materia) {
+  materiaCapa = materia; modoCapa = 'colocar';
+  if ($('[data-aba=capa]').hidden) $('[data-ir=capa]').click();
+  fecharPlano(); fecharSite(); desenharCapa(); estadoCapa('');
+  avisar('Escolha o site e depois o campo para onde ela vai.'); scrollTo(0, 0);
+}
+function soltarMateria() { materiaCapa = null; desenharCapa(); }
+let pedidoUltimas = 0, proximaUltimas = 0, termoUltimas = '';
+async function listarUltimas(termo = '', pagina = 1) {
+  const pedido = ++pedidoUltimas;
+  if (pagina === 1) $('#c-lista').replaceChildren();
+  $('#c-mais').hidden = true; $('#c-lista-estado').textContent = termo ? 'Pesquisando…' : 'Procurando as últimas matérias…';
+  try {
+    const { materias, proxima } = await pedir('capaUltimas', { termo, pagina });
+    if (pedido !== pedidoUltimas) return; // já há outra pesquisa a caminho
+    termoUltimas = termo; proximaUltimas = proxima;
+    $('#c-lista').append(...materias.map(m => {
+      const botao = document.createElement('button'); botao.type = 'button';
+      if (m.imagem) {
+        const foto = document.createElement('img'); foto.alt = ''; foto.loading = 'lazy'; foto.referrerPolicy = 'no-referrer';
+        foto.onerror = () => foto.remove(); foto.src = m.imagem; botao.append(foto);
+      }
+      const texto = document.createElement('span'), data = document.createElement('small'); data.textContent = m.data;
+      texto.append(data, m.titulo); botao.append(texto);
+      botao.onclick = () => levarParaCapa({ materia:m.materia, titulo:m.titulo });
+      return botao;
+    }));
+    $('#c-mais').hidden = !proxima;
+    $('#c-lista-estado').textContent = $('#c-lista').children.length ? 'Toque na matéria que vai para a capa.' : 'Nenhuma matéria encontrada. Tente outra palavra do título.';
+  } catch (erro) { if (pedido === pedidoUltimas) $('#c-lista-estado').textContent = erro.message; }
+}
+$('#c-pesquisa').onsubmit = e => { e.preventDefault(); $('#c-titulo').blur(); listarUltimas($('#c-titulo').value.trim()); };
+$('#c-mais').onclick = () => listarUltimas(termoUltimas, proximaUltimas);
+// Sem pesquisa na tela, a lista é refeita a cada visita: a matéria recém-enviada aparece.
+$('[data-ir=capa]').addEventListener('click', () => { if (modoCapa === 'colocar' && !materiaCapa && !$('#c-titulo').value.trim()) listarUltimas(); });
+for (const botao of document.querySelectorAll('[data-modo]')) botao.onclick = () => {
+  if (capaOcupada) return;
+  modoCapa = botao.dataset.modo; avisar(''); estadoCapa(''); fecharSite(); soltarMateria();
+  if (modoCapa === 'colocar' && !$('#c-lista').children.length) listarUltimas($('#c-titulo').value.trim());
+};
+$('#c-nova-tirar').onclick = () => {
+  if (capaOcupada) return;
+  avisar(''); fecharSite(); soltarMateria();
+  if (!$('#c-lista').children.length) listarUltimas($('#c-titulo').value.trim());
+};
 $('#c-comando').onsubmit = e => {
   e.preventDefault(); $('#c-texto').blur(); $('#c-opcoes').replaceChildren();
   naCapa('Montando a troca…', async () => mostrarPlano(await pedir('capaComando', { texto:$('#c-texto').value })));
@@ -637,8 +700,9 @@ $('#c-cancelar').onclick = () => { fecharPlano(); estadoCapa(''); };
 async function salvarCapa(plano) {
   await pedir('capaSalvar', { plano });
   // A lista da tela ficou velha: some até ser aberta de novo.
-  fecharPlano(); soltarMateria(); escolherCampo(''); $('#c-campos').replaceChildren(); $('#c-texto').value = ''; siteCapa = '';
-  for (const botao of document.querySelectorAll('[data-site]')) botao.classList.add('sec');
+  // A matéria continua escolhida, para ir também à capa do outro site.
+  fecharPlano(); fecharSite(); $('#c-texto').value = '';
+  if (materiaCapa) avisar('Para colocar também no outro site, escolha o site e o campo.');
   scrollTo(0, 0); await acompanhar();
 }
 $('#c-salvar').onclick = () => naCapa('Mandando para o computador…', () => salvarCapa(planoCapa));
