@@ -128,7 +128,7 @@ test('o texto para compartilhar leva o chapéu que aparece na lista do site', as
   await pagina.locator('#usuario').fill('redacao'); await pagina.locator('#senha').fill(SENHA); await pagina.keyboard.press('Enter');
   await pagina.locator('[data-ir=links]').click();
   await pagina.locator('#carregar-links').click();
-  await pagina.locator('#links button').click();
+  await pagina.locator('#links').getByRole('button', { name:'Preparar texto' }).click();
   await pagina.getByRole('button', { name:'Copiar' }).click();
   await pagina.waitForFunction(() => window.copiado);
   assert.equal(await pagina.evaluate(() => window.copiado), `*POLÍTICA*\n\n*Título*\n\n${materia.url}`);

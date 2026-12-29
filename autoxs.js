@@ -23,6 +23,7 @@ const { prepararImagensAgenciaBrasil, analisarImagensAgenciaBrasil, extrairHtmlR
 const { lerCategoriaAtual, gerarImagemPorSolicitacao, imagemEmGeracao } = require('./imagem-rj');
 const { carregarIntegracaoLocal } = require('./integracao-local');
 const { criarControleCelular } = require('./celular');
+const { criarCardapio } = require('./cardapio');
 const { reiniciarAutoXS } = require('./reiniciar-autoxs');
 const { instalarFotoEscolhida } = require('./foto-escolhida');
 const { criarProcessadorVideos } = require('./gerador-videos-processamento');
@@ -1535,6 +1536,7 @@ async function executar() {
     lerSituacao:lerPendencias,
     enviarPagina:(aba, informar) => enviarMateria(aba, false, informar),
     seletorFotos:criarSeletorFotosCms({ criarAba:() => janelaAdicao.newPage(), garantirLogin }),
+    cardapio:criarCardapio({ criarAba:() => janelaAdicao.newPage(), garantirLogin }),
     criarVideos:async informar => criarProcessadorVideos({ informar, pastaInicial:(await criarPreferenciasAutoXS().ler()).pastaVideos }) });
   context.on('close', () => { void controleCelular.encerrar(); });
   await criarPainelManual(context, atualizarMaterias, envioAoSite,

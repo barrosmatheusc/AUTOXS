@@ -22,8 +22,14 @@ button { width: 100%; margin-top: 12px; padding: 15px; border: 0; border-radius:
 button.sec { background: #263d34; color: #d7f6e5; border: 1px solid #668c77; }
 button:disabled { opacity: .5; }
 .dupla { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-nav { position: fixed; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; padding: 8px 6px max(8px, env(safe-area-inset-bottom)); background: #101817; border-top: 1px solid #35473e; }
-nav button { margin: 0; padding: 12px 0; font-size: 12px; }
+nav { position: fixed; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; padding: 8px 6px max(8px, env(safe-area-inset-bottom)); background: #101817; border-top: 1px solid #35473e; }
+nav button { margin: 0; padding: 12px 0; font-size: 11px; }
+:is(#c-campos, #c-opcoes) button { text-align: left; background: #1b2824; color: #edf5f1; border: 1px solid #35473e; margin-top: 8px; padding: 12px; font-size: 15px; font-weight: 400; overflow-wrap: anywhere; }
+:is(#c-campos, #c-opcoes) small { display: block; color: #a2edc5; font-weight: 600; margin-bottom: 4px; }
+#c-campos button[aria-pressed="true"] { border: 2px solid #a2edc5; background: #17342a; }
+#c-desfazer { margin: 0 0 14px; }
+.mudanca { padding: 12px 0; border-top: 1px solid #35473e; overflow-wrap: anywhere; line-height: 1.4; }
+.mudanca s { display: block; margin: 4px 0; color: #8fa99b; font-size: 14px; }
 .tarefa { font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
 .tarefa[data-ok="false"] { color: #ffbbb5; }
 .materia { border-top: 1px solid #35473e; padding: 12px 0; overflow-wrap: anywhere; }
@@ -234,6 +240,38 @@ section:has(#p-materia:not([hidden])) #p-sozinho { display: none; }
     </div>
   </section>
 
+  <section data-aba="capa" hidden>
+    <p class="tarefa" id="c-estado" role="status"></p>
+    <div id="c-plano" class="cartao" hidden>
+      <strong id="c-plano-titulo"></strong>
+      <p class="dica" id="c-plano-aviso"></p>
+      <div id="c-mudancas"></div>
+      <button type="button" id="c-salvar"></button>
+      <button class="sec" type="button" id="c-cancelar">Cancelar</button>
+    </div>
+    <div id="c-inicio">
+      <button class="sec" type="button" id="c-desfazer" hidden>Desfazer a última troca</button>
+      <form id="c-comando" class="cartao">
+        <label for="c-texto" style="margin-top:0">O que devo trocar?</label>
+        <textarea id="c-texto" rows="2" placeholder="trocar a manchete pelo slide 1 no sertão" required></textarea>
+        <button>Ver como fica</button>
+      </form>
+      <div id="c-nova" class="cartao" hidden>
+        <strong>Colocar na capa</strong><p class="tarefa" id="c-nova-titulo"></p>
+        <button class="sec" type="button" id="c-nova-tirar">Desistir</button>
+      </div>
+      <div class="dupla"><button class="sec" type="button" data-site="sertao">Sertão</button><button class="sec" type="button" data-site="agreste">Agreste</button></div>
+      <form id="c-busca" class="cartao" style="margin-top:14px" hidden>
+        <strong id="c-escolhido"></strong>
+        <p class="dica" style="margin-top:6px">Toque em outro campo para os dois trocarem de lugar, ou busque uma matéria para colocar aqui.</p>
+        <input id="c-termo" type="search" maxlength="200" placeholder="Palavras do título" aria-label="Palavras do título" required>
+        <button>Buscar matéria</button>
+      </form>
+      <div id="c-opcoes"></div>
+      <div id="c-campos"></div>
+    </div>
+  </section>
+
   <section data-aba="video" hidden>
     <form id="v-form" class="cartao">
       <strong>Baixar e transcrever vídeo</strong>
@@ -269,6 +307,7 @@ section:has(#p-materia:not([hidden])) #p-sozinho { display: none; }
     <button data-ir="atualizar">Atualizar</button>
     <button class="sec" data-ir="pendentes">Pendentes</button>
     <button class="sec" data-ir="materia">Nova matéria</button>
+    <button class="sec" data-ir="capa">Capa</button>
     <button class="sec" data-ir="links">Links</button>
     <button class="sec" data-ir="video">Vídeo</button>
   </nav>
@@ -326,6 +365,7 @@ async function acompanhar() {
     $('#fotos-claude').hidden = fotoNova || !claudePronto;
     mostrarPreenchida(tarefas.preencher, fila);
     mostrarVideo(tarefas.video);
+    mostrarCapa(tarefas.capa);
     // A fila andou: atualiza a lista sem tirar a pessoa de onde está.
     if (fila !== filaVista) { filaVista = fila; if (atual === null && !$('[data-aba=pendentes]').hidden) listarPendentes(true); }
     $('#tarefas').replaceChildren(...Object.values(tarefas).filter(Boolean).map(t => {
@@ -509,10 +549,104 @@ $('#carregar-links').onclick = e => agir(e.target, async () => {
         item.append(botaoCopiar(texto));
       } else abrirWhatsapp(texto);
     });
-    item.append(titulo, botao); return item;
+    const capa = document.createElement('button'); capa.type = 'button'; capa.className = 'sec'; capa.textContent = 'Colocar na capa';
+    capa.onclick = () => levarParaCapa(m.titulo);
+    capa.hidden = !m.titulo;
+    item.append(titulo, botao, capa); return item;
   }));
   if (!materias.length) avisar('Nenhuma matéria encontrada.');
 });
+
+// Capa: nada vai ao site antes de a pessoa ver como fica e tocar em salvar.
+let siteCapa = '', campoCapa = '', materiaCapa = '', planoCapa = '', desfazerCapa = '', capaOcupada = false;
+const estadoCapa = texto => { $('#c-estado').textContent = texto || ''; };
+async function naCapa(aviso, tarefa) {
+  if (capaOcupada) return;
+  capaOcupada = true; avisar(''); estadoCapa(aviso);
+  try { await tarefa(); estadoCapa(''); } catch (erro) { estadoCapa(erro.message); scrollTo(0, 0); }
+  finally { capaOcupada = false; }
+}
+function escolherCampo(nome) {
+  campoCapa = nome;
+  for (const botao of $('#c-campos').children) botao.setAttribute('aria-pressed', String(botao.dataset.campo === nome));
+  $('#c-busca').hidden = !nome; $('#c-escolhido').textContent = nome && 'Escolhido: ' + nome;
+  $('#c-opcoes').replaceChildren();
+}
+function mostrarPlano(r) {
+  if (r.opcoes) return mostrarOpcoes(r.opcoes, r.site, r.para);
+  planoCapa = r.plano;
+  $('#c-plano-titulo').textContent = 'Como vai ficar no ' + r.nomeSite;
+  $('#c-plano-aviso').textContent = r.aviso;
+  $('#c-mudancas').replaceChildren(...r.mudancas.map(m => {
+    const linha = document.createElement('div'); linha.className = 'mudanca';
+    const nome = document.createElement('strong'); nome.textContent = m.campo;
+    const antes = document.createElement('s'); antes.textContent = m.antes;
+    linha.append(nome, antes, m.depois); return linha;
+  }));
+  $('#c-salvar').textContent = 'Salvar na capa do ' + r.nomeSite;
+  $('#c-plano').hidden = false; $('#c-inicio').hidden = true; scrollTo(0, 0);
+}
+function fecharPlano() { planoCapa = ''; $('#c-plano').hidden = true; $('#c-inicio').hidden = false; }
+function mostrarOpcoes(opcoes, site, para) {
+  $('#c-opcoes').replaceChildren(...opcoes.map(o => {
+    const botao = document.createElement('button'); botao.type = 'button';
+    const data = document.createElement('small'); data.textContent = o.data;
+    botao.append(data, o.titulo);
+    botao.onclick = () => naCapa('Montando a troca…', async () => mostrarPlano(await pedir('capaPlanejar', { site, para, materia:o.materia, titulo:o.titulo })));
+    return botao;
+  }));
+  if (!opcoes.length) throw new Error('Nenhuma matéria encontrada. Tente outra palavra.');
+  avisar('Toque na matéria certa para colocar em ' + para + '.'); $('#c-opcoes').scrollIntoView({ block:'center' });
+}
+const abrirCapa = site => naCapa('Abrindo a capa no computador…', async () => {
+  const { campos } = await pedir('capa', { site });
+  siteCapa = site;
+  for (const botao of document.querySelectorAll('[data-site]')) botao.classList.toggle('sec', botao.dataset.site !== site);
+  $('#c-campos').replaceChildren(...campos.map(({ nome, titulo }) => {
+    const botao = document.createElement('button'); botao.type = 'button'; botao.dataset.campo = nome;
+    const rotulo = document.createElement('small'); rotulo.textContent = nome;
+    botao.append(rotulo, titulo || '(vazio)');
+    botao.onclick = () => {
+      if (capaOcupada) return;
+      if (materiaCapa) return naCapa('Montando a troca…', async () => mostrarPlano(await pedir('capaPlanejar', { site, para:nome, titulo:materiaCapa })));
+      if (!campoCapa || campoCapa === nome) return escolherCampo(campoCapa ? '' : nome);
+      naCapa('Montando a troca…', async () => mostrarPlano(await pedir('capaPlanejar', { site, de:campoCapa, para:nome })));
+    };
+    return botao;
+  }));
+  escolherCampo('');
+});
+for (const botao of document.querySelectorAll('[data-site]')) botao.onclick = () => abrirCapa(botao.dataset.site);
+function levarParaCapa(titulo) {
+  $('[data-ir=capa]').click(); fecharPlano(); escolherCampo('');
+  materiaCapa = titulo; $('#c-nova-titulo').textContent = titulo; $('#c-nova').hidden = false; $('#c-comando').hidden = true;
+  avisar(siteCapa ? 'Toque no campo para onde ela vai.' : 'Escolha o site e depois o campo para onde ela vai.'); scrollTo(0, 0);
+}
+function soltarMateria() { materiaCapa = ''; $('#c-nova').hidden = true; $('#c-comando').hidden = false; }
+$('#c-nova-tirar').onclick = () => { soltarMateria(); avisar(''); };
+$('#c-comando').onsubmit = e => {
+  e.preventDefault(); $('#c-texto').blur(); $('#c-opcoes').replaceChildren();
+  naCapa('Montando a troca…', async () => mostrarPlano(await pedir('capaComando', { texto:$('#c-texto').value })));
+};
+$('#c-busca').onsubmit = e => {
+  e.preventDefault(); $('#c-termo').blur();
+  const site = siteCapa, para = campoCapa;
+  naCapa('Procurando…', async () => mostrarOpcoes((await pedir('capaBuscar', { site, termo:$('#c-termo').value })).opcoes, site, para));
+};
+$('#c-cancelar').onclick = () => { fecharPlano(); estadoCapa(''); };
+async function salvarCapa(plano) {
+  await pedir('capaSalvar', { plano });
+  // A lista da tela ficou velha: some até ser aberta de novo.
+  fecharPlano(); soltarMateria(); escolherCampo(''); $('#c-campos').replaceChildren(); $('#c-texto').value = ''; siteCapa = '';
+  for (const botao of document.querySelectorAll('[data-site]')) botao.classList.add('sec');
+  scrollTo(0, 0); await acompanhar();
+}
+$('#c-salvar').onclick = () => naCapa('Mandando para o computador…', () => salvarCapa(planoCapa));
+$('#c-desfazer').onclick = () => { if (confirm('Desfazer a última troca? A capa do site volta como estava.')) naCapa('Mandando para o computador…', () => salvarCapa(desfazerCapa)); };
+function mostrarCapa(tarefa) {
+  desfazerCapa = !tarefa?.ocupada && tarefa?.desfazer || '';
+  $('#c-desfazer').hidden = !desfazerCapa;
+}
 
 // Vídeo: o computador baixa e transcreve; o celular recebe o texto e o arquivo.
 let videoVisto = '', buscandoVideo = false;

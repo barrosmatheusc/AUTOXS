@@ -67,6 +67,8 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
   esperaRede = 10000, abas = () => [], lerSituacao, enviarPagina, origens, seletorFotos = null,
   escolher = escolherComClaude, claudeInstalado = () => Boolean(localizarClaude()), registrarClaude,
   // Devolve um processador de vídeos novo, que avisa o andamento pela função recebida.
+  // Capa dos sites (Cardápio do CMS).
+  cardapio = null,
   criarVideos = null, pastasVideos = criarPastasVideos(), enviarAviso = notificar }) {
   let repeticao = null;
   let servidores = [];
@@ -134,6 +136,8 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
       finally { processadorVideo = null; }
     });
   }
+
+  const daCapa = () => { if (!cardapio) throw new Error('Reinicie o AutoXS para mexer na capa por aqui.'); return cardapio; };
 
   const acoes = {
     async estado() {
@@ -272,6 +276,20 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
       const passe = randomBytes(32).toString('hex');
       passesVideo.set(passe, { caminho:video.caminho, nome:video.nome, tamanho, ate:Date.now() + VALIDADE_VIDEO });
       return { endereco:'/video/' + passe };
+    },
+    async capa({ site }) { return daCapa().ler(site); },
+    async capaBuscar(pedido) { return daCapa().buscar(pedido); },
+    async capaPlanejar(pedido) { return daCapa().planejar(pedido); },
+    async capaComando({ texto }) { return daCapa().comando(texto); },
+    async capaSalvar({ plano }) {
+      const capa = daCapa();
+      iniciarTarefa('capa', 'Salvar a capa', async () => {
+        const tarefa = tarefas.capa;
+        const { resultado, desfazer } = await capa.salvar(String(plano || ''));
+        tarefa.desfazer = desfazer;
+        return resultado;
+      });
+      return {};
     },
     async reiniciar() {
       // Responde antes de fechar tudo.
