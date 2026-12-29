@@ -4,31 +4,12 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { chromium } = require('playwright');
-const { criarCardapio, interpretarComando, SITES } = require('../cardapio');
+const { criarCardapio, SITES } = require('../cardapio');
 const { criarControleCelular } = require('../celular');
 
 let browser;
 before(async () => { browser = await chromium.launch({ channel:'msedge', headless:true }); });
 after(async () => { await browser?.close(); });
-
-test('entende os comandos da redação', () => {
-  const casos = [
-    ['trocar a manchete pelo slide 1 no sertão', { site:'sertao', de:'manchete', para:'slide 1' }],
-    ['Troca o destaque 4 com o destaque onze', { site:'sertao', de:'destaque 4', para:'destaque 11' }],
-    ['trocar o campo b1 pelo c3', { site:'agreste', de:'b1', para:'c3' }],
-    ['trocar slide 1 do agreste por slide 3', { site:'agreste', de:'slide 1', para:'slide 3' }],
-    ['colocar o slide 2 na manchete do Sertão.', { site:'sertao', de:'slide 2', para:'manchete' }],
-    ['trocar a manchete do sertão por Lula tomará posse em 5 de janeiro', { site:'sertao', para:'manchete', titulo:'Lula tomará posse em 5 de janeiro' }],
-    ['Colocar a matéria "Chuva no Sertão atinge 3 cidades" no b2 do agreste', { site:'agreste', para:'b2', titulo:'Chuva no Sertão atinge 3 cidades' }],
-    ['bota Calor cai a 30,8% em Arapiraca no destaque 7', { site:'sertao', para:'destaque 7', titulo:'Calor cai a 30,8% em Arapiraca' }]
-  ];
-  for (const [texto, esperado] of casos) assert.deepEqual(interpretarComando(texto), esperado, texto);
-  assert.throws(() => interpretarComando('trocar slide 1 pelo slide 2'), /sertão ou agreste/);
-  assert.throws(() => interpretarComando('trocar a manchete pelo slide 1 no agreste'), /Não existe manchete no Agreste/);
-  assert.throws(() => interpretarComando('trocar a manchete pelo b1'), /mesmo site/);
-  assert.throws(() => interpretarComando('trocar slide 1 pelo slide 1 no sertão'), /são o mesmo/);
-  assert.throws(() => interpretarComando('oi'), /Não entendi/);
-});
 
 // Cópia mínima do Cardápio: mesmos atributos, busca e gravação só dos campos mexidos.
 async function cms({ recusar = false, ignorar = false } = {}) {
@@ -83,12 +64,12 @@ test('troca a manchete pelo slide 1, completa chapéu e subtítulo, e desfaz', a
   try {
     s.capa[3].manchete.title = 'Título curto feito à mão';
     const antes = structuredClone(s.capa[3]);
-    const plano = await s.cardapio.comando('trocar a manchete pelo slide 1 no sertão');
+    const plano = await s.cardapio.planejar({ site:'sertao', de:'manchete', para:'slide 1' });
     assert.equal(s.posts.length, 0, 'ver como fica não salva');
     assert.deepEqual(plano.mudancas.map(m => [m.campo, m.antes, m.depois]), [
       ['manchete', antes.manchete.title, antes.slide01.title], ['slide 1', antes.slide01.title, antes.manchete.title]]);
     const { resultado, desfazer } = await s.cardapio.salvar(plano.plano);
-    assert.match(resultado, /Sertão salva: manchete e slide 1/);
+    assert.match(resultado, /Sertão salvo: manchete e slide 1/);
     assert.deepEqual(s.posts[0].blocos, [
       { chave:'manchete', valor:antes.slide01.key, chapeu:antes.slide01.hat, titulo:antes.slide01.title, subtitulo:antes.slide01.subtitle },
       { chave:'slide01', valor:antes.manchete.key, chapeu:null, titulo:'Título curto feito à mão', subtitulo:null }]);
@@ -111,7 +92,7 @@ test('coloca matéria nova; a que já está na capa troca de lugar; dúvida vira
     const repetida = await s.cardapio.planejar({ site:'agreste', para:'c1', titulo:'Matéria nova & boa' });
     assert.match(repetida.aviso, /já está em b2/);
     assert.equal(repetida.mudancas.length, 2);
-    const duvida = await s.cardapio.comando('colocar Matéria 1 no destaque 7');
+    const duvida = await s.cardapio.planejar({ site:'sertao', para:'destaque 7', titulo:'Matéria 1' });
     assert.ok(duvida.opcoes.length > 1 && duvida.para === 'destaque 7');
     await assert.rejects(s.cardapio.planejar({ site:'agreste', para:'c1', titulo:'inexistente' }), /Não achei/);
   } finally { await s.context.close(); }
@@ -120,21 +101,21 @@ test('coloca matéria nova; a que já está na capa troca de lugar; dúvida vira
 test('não salva por cima de capa que mudou e não diz que salvou sem confirmar', async () => {
   const s = await cms();
   try {
-    const plano = await s.cardapio.comando('trocar b1 por b2');
+    const plano = await s.cardapio.planejar({ site:'agreste', de:'b1', para:'b2' });
     s.capa[1].homeb01 = { ...s.materias['Post-900'] };
-    await assert.rejects(s.cardapio.salvar(plano.plano), /capa mudou/);
+    await assert.rejects(s.cardapio.salvar(plano.plano), /Cardápio mudou/);
     assert.equal(s.posts.length, 0);
   } finally { await s.context.close(); }
-  for (const [opcao, erro] of [[{ recusar:true }, /não confirmou/], [{ ignorar:true }, /a capa não mudou/]]) {
+  for (const [opcao, erro] of [[{ recusar:true }, /não confirmou/], [{ ignorar:true }, /o Cardápio não mudou/]]) {
     const r = await cms(opcao);
     try {
-      const plano = await r.cardapio.comando('trocar b1 por b2');
+      const plano = await r.cardapio.planejar({ site:'agreste', de:'b1', para:'b2' });
       await assert.rejects(r.cardapio.salvar(plano.plano), erro);
     } finally { await r.context.close(); }
   }
 });
 
-test('no celular: comando, toque em dois campos, botão nos Links e desfazer', async t => {
+test('no celular: últimas matérias, toque em dois campos, botão nos Links e desfazer', async t => {
   const s = await cms();
   const pasta = await fs.mkdtemp(path.join(os.tmpdir(), 'autoxs-capa-'));
   const controle = criarControleCelular({ arquivo:path.join(pasta, 'celular.json'), porta:0, endereco:'127.0.0.1', pastaFotos:pasta, soTailscale:false,
@@ -161,13 +142,18 @@ test('no celular: comando, toque em dois campos, botão nos Links e desfazer', a
   assert.equal(await tela.locator('#c-lista button').count(), 20);
   assert.match(await tela.locator('#c-lista button').first().innerText(), /Matéria nova & boa/);
   assert.equal(await tela.locator('#c-sites').isVisible(), false);
+  assert.deepEqual(await tela.locator('.c-faixa:visible').allInnerTexts(), ['Matérias']);
   await foto('0-ultimas');
   await tela.click('#c-mais');
   await tela.waitForFunction(() => document.querySelectorAll('#c-lista button').length > 20);
   await tela.fill('#c-titulo', 'NOVA & boa'); await tela.click('#c-pesquisa button');
   await tela.waitForFunction(() => document.querySelectorAll('#c-lista button').length === 1);
   await tela.click('#c-lista button');
-  await tela.click('[data-site=agreste]'); await tela.click('[data-campo=c3]');
+  await foto('1-escolhida');
+  await tela.click('[data-site=agreste]'); await tela.locator('[data-campo=c3]').waitFor();
+  assert.deepEqual(await tela.locator('.c-faixa:visible').allInnerTexts(), ['Matérias', 'Campos · Agreste']);
+  await foto('1-lugares');
+  await tela.click('[data-campo=c3]');
   await tela.locator('#c-plano').waitFor(); await tela.click('#c-salvar'); await salva(1);
   assert.equal(s.capa[1].homec03.key, 'Post-900');
   await tela.waitForFunction(() => /outro site/.test(document.querySelector('#aviso').textContent));
@@ -178,13 +164,12 @@ test('no celular: comando, toque em dois campos, botão nos Links e desfazer', a
   assert.equal(s.capa[3].mini1_02.key, 'Post-900');
   await tela.locator('#c-desfazer').waitFor(); await tela.click('#c-desfazer'); await salva(3);
   assert.notEqual(s.capa[3].mini1_02.key, 'Post-900');
-  await tela.waitForFunction(() => /✅ Salvar a capa/.test(document.querySelector('#tarefas').textContent));
+  await tela.waitForFunction(() => /✅ Salvar o Cardápio/.test(document.querySelector('#tarefas').textContent));
 
   await tela.click('[data-modo=trocar]');
   const manchete = s.capa[3].manchete.key, slide = s.capa[3].slide01.key;
-  await tela.fill('#c-texto', 'trocar a manchete pelo slide 1 no sertão');
-  await foto('1-comando');
-  await tela.click('#c-comando button');
+  await foto('1-trocar');
+  await tela.click('[data-site=sertao]'); await tela.click('[data-campo=manchete]'); await tela.click('[data-campo="slide 1"]');
   await tela.locator('#c-plano').waitFor();
   await foto('2-como-fica');
   assert.equal(s.posts.length, 3);
@@ -204,7 +189,7 @@ test('no celular: comando, toque em dois campos, botão nos Links e desfazer', a
   await tela.click('#c-cancelar');
 
   await tela.click('[data-ir=links]'); await tela.click('#carregar-links');
-  await tela.click('text=Colocar na capa >> visible=true');
+  await tela.click('text=Colocar no Cardápio >> visible=true');
   await tela.click('[data-site=sertao]');
   await tela.click('[data-campo="destaque 7"]');
   await tela.locator('#c-plano').waitFor();

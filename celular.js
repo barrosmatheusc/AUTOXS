@@ -137,7 +137,7 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
     });
   }
 
-  const daCapa = () => { if (!cardapio) throw new Error('Reinicie o AutoXS para mexer na capa por aqui.'); return cardapio; };
+  const daCapa = () => { if (!cardapio) throw new Error('Reinicie o AutoXS para mexer no Cardápio por aqui.'); return cardapio; };
 
   const acoes = {
     async estado() {
@@ -281,10 +281,9 @@ function criarControleCelular({ atualizar, enviar, compartilhamento, reiniciar,
     async capaBuscar(pedido) { return daCapa().buscar(pedido); },
     async capaUltimas(pedido) { return daCapa().ultimas(pedido); },
     async capaPlanejar(pedido) { return daCapa().planejar(pedido); },
-    async capaComando({ texto }) { return daCapa().comando(texto); },
     async capaSalvar({ plano }) {
       const capa = daCapa();
-      iniciarTarefa('capa', 'Salvar a capa', async () => {
+      iniciarTarefa('capa', 'Salvar o Cardápio', async () => {
         const tarefa = tarefas.capa;
         const { resultado, desfazer } = await capa.salvar(String(plano || ''));
         tarefa.desfazer = desfazer;

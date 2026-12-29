@@ -23,69 +23,7 @@ const SITES = {
     ...faixa(1, 3, 'd', n => 'homed' + dois(n)) ] }
 };
 
-// Mantém o tamanho do texto, para as posições valerem também no original.
-const semAcento = texto => [...texto].map(letra => {
-  const simples = letra.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-  return simples.length === letra.length ? simples : letra;
-}).join('');
-const igualar = texto => semAcento(String(texto || '').normalize('NFC')).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-
-const NUMEROS = ['um', 'dois', 'tres', 'quatro', 'cinco', 'seis', 'sete', 'oito', 'nove', 'dez', 'onze'];
-const CAMPO = new RegExp(`\\bmanchete\\b|\\b(slide|destaque)\\s*(\\d{1,2}|${NUMEROS.join('|')})\\b|\\bcampo\\s+([abcd])\\s*(\\d)\\b|\\b([abcd])(\\d)\\b`, 'g');
-const SITE_NO_FIM = /[\s,]*\b(?:(?:no|na|do|da|para o|pro)\s+)?(?:site\s+(?:do|da)\s+)?(?:tribuna\s+(?:do|no)\s+)?(sertao|agreste)[\s.!]*$/;
-
-function acharCampos(texto) {
-  return [...texto.matchAll(CAMPO)].map(m => ({ inicio:m.index, fim:m.index + m[0].length,
-    nome:m[1] ? `${m[1]} ${NUMEROS.includes(m[2]) ? NUMEROS.indexOf(m[2]) + 1 : Number(m[2])}`
-      : m[3] ? m[3] + m[4] : m[5] ? m[5] + m[6] : 'manchete' }));
-}
-
-// "trocar a manchete pelo slide 1 no sertão" ou "colocar <título> no b2 do agreste".
-function interpretarComando(entrada) {
-  let original = String(entrada || '').normalize('NFC').replace(/\s+/g, ' ').trim();
-  let texto = semAcento(original);
-  if (!texto) throw new Error('Escreva o que devo trocar.');
-  const noFim = texto.match(SITE_NO_FIM);
-  let site = noFim?.[1];
-  if (noFim) { original = original.slice(0, noFim.index); texto = texto.slice(0, noFim.index); }
-
-  const colocar = texto.match(/^(?:coloc\w*|bot[ae]\w*|poe|por|ponha|usa\w*)\s+(.+)\s+(?:na|no|em)\s+(?:o |a )?(\S.*)$/);
-  const campos = acharCampos(texto);
-  let titulo = '', nomes;
-  const destino = colocar && acharCampos(colocar[2]);
-  const camposDoTitulo = colocar && acharCampos(colocar[1]);
-  const soCampo = colocar && camposDoTitulo.length === 1 && camposDoTitulo[0].inicio <= 2 && camposDoTitulo[0].fim === colocar[1].length;
-  if (colocar && destino.length === 1 && !soCampo) {
-    const inicio = texto.indexOf(colocar[1]);
-    titulo = original.slice(inicio, inicio + colocar[1].length);
-    nomes = [destino[0].nome];
-  } else {
-    // "trocar a manchete por <título>": o que vem depois não é outro campo.
-    const depois = campos.length && texto.slice(campos[0].fim).match(/^(?:\s+d[oa] (sertao|agreste))?\s+(?:por|pelo|pela|com|e)\s+(?:[oa] )?/);
-    const resto = depois ? campos[0].fim + depois[0].length : -1;
-    if (depois?.[1]) site ||= depois[1];
-    const segundo = campos[1];
-    if (segundo && resto >= 0 && segundo.inicio === resto) nomes = [campos[0].nome, segundo.nome];
-    else if (soCampo && destino.length === 1) nomes = [camposDoTitulo[0].nome, destino[0].nome];
-    else if (depois) { nomes = [campos[0].nome]; titulo = original.slice(resto); }
-    else throw new Error('Não entendi. Escreva, por exemplo: trocar a manchete pelo slide 1 no sertão.');
-  }
-  titulo = titulo.replace(/^(?:a )?mat[ée]ria\s+/i, '').replace(/^["“”']+|["“”'.]+$/g, '').trim();
-  if (nomes.length === 1 && !titulo) throw new Error('Faltou dizer qual matéria.');
-
-  const existe = chave => nomes.every(nome => SITES[chave].campos.some(c => c.nome === nome));
-  if (!site) {
-    const possiveis = Object.keys(SITES).filter(existe);
-    if (possiveis.length > 1) throw new Error('Diga também o site: sertão ou agreste.');
-    site = possiveis[0];
-  }
-  if (!site || !existe(site)) {
-    const faltou = site ? nomes.find(nome => !SITES[site].campos.some(c => c.nome === nome)) : nomes.join(' e ');
-    throw new Error(`Não existe ${faltou}${site ? ' no ' + SITES[site].nome : ' no mesmo site'}.`);
-  }
-  if (nomes.length === 2 && nomes[0] === nomes[1]) throw new Error('Os dois campos são o mesmo.');
-  return nomes.length === 2 ? { site, de:nomes[0], para:nomes[1] } : { site, para:nomes[0], titulo };
-}
+const igualar = texto => String(texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
 function criarCardapio({ criarAba, garantirLogin, origem = ORIGEM, espera = 60000 }) {
   let corrente = Promise.resolve();
@@ -207,7 +145,7 @@ function criarCardapio({ criarAba, garantirLogin, origem = ORIGEM, espera = 6000
       if (destino.materia === item.key) throw new Error(`Essa matéria já está em ${para}.`);
       const repetida = campos.find(c => c.materia === item.key);
       if (repetida && destino.materia) return planejarTroca(aba, site, campos, repetida.nome, para,
-        `Ela já está em ${repetida.nome}; para não repetir na capa, as duas trocam de lugar.`);
+        `Ela já está em ${repetida.nome}; para não repetir no Cardápio, as duas trocam de lugar.`);
       const partes = Object.fromEntries(Object.keys(destino.partes).map(nome => [nome, String(item[nome] || '')]));
       const plano = { site, mudancas:[{ nome:destino.nome, chave:destino.chave,
         antes:{ materia:destino.materia, partes:destino.partes }, depois:{ materia:item.key, partes } }] };
@@ -227,7 +165,7 @@ function criarCardapio({ criarAba, garantirLogin, origem = ORIGEM, espera = 6000
         const campos = await lerCampos(aba, plano.site);
         return plano.mudancas.every(m => campos.find(c => c.chave === m.chave)?.materia === m[lado].materia);
       };
-      if (!await conferir('antes')) throw new Error('A capa mudou depois que você conferiu. Nada foi salvo; monte a troca outra vez.');
+      if (!await conferir('antes')) throw new Error('O Cardápio mudou depois que você conferiu. Nada foi salvo; monte a troca outra vez.');
       await aba.evaluate(mudancas => {
         for (const { chave, depois } of mudancas) {
           const bloco = document.querySelector(`[data-cardapio="${chave}"]`);
@@ -243,11 +181,11 @@ function criarCardapio({ criarAba, garantirLogin, origem = ORIGEM, espera = 6000
       const corpo = resposta && await resposta.json().catch(() => null);
       // O que vale é a capa lida de novo, não só a resposta.
       await abrir(aba, plano.site);
-      if (!await conferir('depois')) throw new Error(corpo?.status ? 'O site disse que salvou, mas a capa não mudou. Confira no Cardápio.'
+      if (!await conferir('depois')) throw new Error(corpo?.status ? 'O site disse que salvou, mas o Cardápio não mudou. Confira no site.'
         : 'O site não confirmou a troca. Confira o Cardápio antes de tentar de novo.');
       const inverso = { site:plano.site, mudancas:plano.mudancas.map(m => ({ ...m, antes:m.depois, depois:m.antes })) };
       const vazio = inverso.mudancas.some(m => !m.depois.materia);
-      return { resultado:`Capa do ${SITES[plano.site].nome} salva: ${plano.mudancas.map(m => m.nome).join(' e ')}.`,
+      return { resultado:`Cardápio do ${SITES[plano.site].nome} salvo: ${plano.mudancas.map(m => m.nome).join(' e ')}.`,
         desfazer:vazio ? '' : guardar(inverso) };
     });
   }
@@ -265,9 +203,8 @@ function criarCardapio({ criarAba, garantirLogin, origem = ORIGEM, espera = 6000
       return { materias:itens.map(resumir), proxima };
     }),
     planejar,
-    comando:texto => planejar(interpretarComando(texto)),
     salvar
   };
 }
 
-module.exports = { criarCardapio, interpretarComando, SITES };
+module.exports = { criarCardapio, SITES };

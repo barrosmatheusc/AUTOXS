@@ -28,6 +28,17 @@ nav button { margin: 0; padding: 12px 0; font-size: 11px; }
 :is(#c-campos, #c-opcoes) small { display: block; color: #a2edc5; font-weight: 600; margin-bottom: 4px; }
 #c-campos button[aria-pressed="true"] { border: 2px solid #a2edc5; background: #17342a; }
 #c-desfazer { margin: 0 0 14px; }
+/* Azul para matérias, laranja para os lugares do site: a mudança de etapa salta aos olhos. */
+.c-faixa { position: sticky; top: 0; z-index: 1; margin: 0 0 12px; padding: 12px 16px; border-radius: 12px; font-size: 19px; color: #10181f; }
+#c-faixa-materias { background: #8cc8ff; } #c-faixa-campos { background: #ffb86b; }
+#c-ultimas, #c-nova { border-color: #8cc8ff; background: #14293b; }
+#c-lista button, #c-opcoes button { background: #0f2030 !important; border-color: #3f6d94 !important; }
+#c-opcoes small { color: #8cc8ff !important; }
+#c-campos button { background: #38270f !important; border-color: #a87436 !important; }
+#c-campos small { color: #ffb86b !important; font-size: 13px; }
+#c-campos button[aria-pressed="true"] { border: 3px solid #ffb86b !important; }
+#c-busca { border-color: #ffb86b; }
+#c-sites button { margin: 0; border-color: #ffb86b; } #c-sites button:not(.sec) { background: #ffb86b; color: #2b1a04; }
 #c-modos { margin-bottom: 14px; } #c-modos button { margin: 0; }
 #c-lista button { display: flex; align-items: center; gap: 12px; text-align: left; background: #13201a; color: #edf5f1; border: 1px solid #35473e; margin-top: 8px; padding: 8px; font-size: 15px; font-weight: 400; line-height: 1.35; }
 #c-lista img { flex: none; width: 76px; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 7px; background: #0c1411; }
@@ -256,22 +267,18 @@ section:has(#p-materia:not([hidden])) #p-sozinho { display: none; }
     <div id="c-inicio">
       <button class="sec" type="button" id="c-desfazer" hidden>Desfazer a última troca</button>
       <div class="dupla" id="c-modos"><button type="button" data-modo="colocar">Colocar matéria</button><button class="sec" type="button" data-modo="trocar">Trocar de lugar</button></div>
+      <h2 class="c-faixa" id="c-faixa-materias">Matérias</h2>
       <div id="c-ultimas" class="cartao">
-        <strong>Últimas matérias</strong>
-        <form id="c-pesquisa"><input id="c-titulo" type="search" maxlength="200" style="margin-top:10px" placeholder="Pesquisar pelo título" aria-label="Pesquisar pelo título"><button>Pesquisar</button></form>
+        <form id="c-pesquisa"><input id="c-titulo" type="search" maxlength="200" placeholder="Pesquisar pelo título" aria-label="Pesquisar pelo título"><button>Pesquisar</button></form>
         <p class="dica" id="c-lista-estado" style="margin:12px 0 0" role="status"></p>
         <div id="c-lista"></div>
         <button class="sec" type="button" id="c-mais" hidden>Mais matérias</button>
       </div>
-      <form id="c-comando" class="cartao" hidden>
-        <label for="c-texto" style="margin-top:0">O que devo trocar?</label>
-        <textarea id="c-texto" rows="2" placeholder="trocar a manchete pelo slide 1 no sertão" required></textarea>
-        <button>Ver como fica</button>
-      </form>
       <div id="c-nova" class="cartao" hidden>
-        <strong>Colocar na capa</strong><p class="tarefa" id="c-nova-titulo"></p>
+        <strong>Matéria escolhida</strong><p class="tarefa" id="c-nova-titulo"></p>
         <button class="sec" type="button" id="c-nova-tirar">Escolher outra matéria</button>
       </div>
+      <h2 class="c-faixa" id="c-faixa-campos" hidden>Campos</h2>
       <div class="dupla" id="c-sites" hidden><button class="sec" type="button" data-site="sertao">Sertão</button><button class="sec" type="button" data-site="agreste">Agreste</button></div>
       <form id="c-busca" class="cartao" style="margin-top:14px" hidden>
         <strong id="c-escolhido"></strong>
@@ -319,7 +326,7 @@ section:has(#p-materia:not([hidden])) #p-sozinho { display: none; }
     <button data-ir="atualizar">Atualizar</button>
     <button class="sec" data-ir="pendentes">Pendentes</button>
     <button class="sec" data-ir="materia">Nova matéria</button>
-    <button class="sec" data-ir="capa">Capa</button>
+    <button class="sec" data-ir="capa">Cardápio</button>
     <button class="sec" data-ir="links">Links</button>
     <button class="sec" data-ir="video">Vídeo</button>
   </nav>
@@ -561,7 +568,7 @@ $('#carregar-links').onclick = e => agir(e.target, async () => {
         item.append(botaoCopiar(texto));
       } else abrirWhatsapp(texto);
     });
-    const capa = document.createElement('button'); capa.type = 'button'; capa.className = 'sec'; capa.textContent = 'Colocar na capa';
+    const capa = document.createElement('button'); capa.type = 'button'; capa.className = 'sec'; capa.textContent = 'Colocar no Cardápio';
     capa.onclick = () => levarParaCapa({ titulo:m.titulo });
     capa.hidden = !m.titulo;
     item.append(titulo, botao, capa); return item;
@@ -595,7 +602,7 @@ function mostrarPlano(r) {
     const antes = document.createElement('s'); antes.textContent = m.antes;
     linha.append(nome, antes, m.depois); return linha;
   }));
-  $('#c-salvar').textContent = 'Salvar na capa do ' + r.nomeSite;
+  $('#c-salvar').textContent = 'Salvar no Cardápio do ' + r.nomeSite;
   $('#c-plano').hidden = false; $('#c-inicio').hidden = true; scrollTo(0, 0);
 }
 function fecharPlano() { planoCapa = ''; $('#c-plano').hidden = true; $('#c-inicio').hidden = false; }
@@ -610,7 +617,7 @@ function mostrarOpcoes(opcoes, site, para) {
   if (!opcoes.length) throw new Error('Nenhuma matéria encontrada. Tente outra palavra.');
   avisar('Toque na matéria certa para colocar em ' + para + '.'); $('#c-opcoes').scrollIntoView({ block:'center' });
 }
-const abrirCapa = site => naCapa('Abrindo a capa no computador…', async () => {
+const abrirCapa = site => naCapa('Abrindo os campos no computador…', async () => {
   const { campos } = await pedir('capa', { site });
   siteCapa = site;
   for (const botao of document.querySelectorAll('[data-site]')) botao.classList.toggle('sec', botao.dataset.site !== site);
@@ -626,17 +633,18 @@ const abrirCapa = site => naCapa('Abrindo a capa no computador…', async () => 
     };
     return botao;
   }));
-  escolherCampo('');
+  escolherCampo(''); desenharCapa(); $('#c-faixa-campos').scrollIntoView();
 });
 for (const botao of document.querySelectorAll('[data-site]')) botao.onclick = () => abrirCapa(botao.dataset.site);
 // Dois caminhos: colocar uma matéria da lista, ou trocar o que já está na capa.
 function desenharCapa() {
   const trocar = modoCapa === 'trocar';
   for (const botao of document.querySelectorAll('[data-modo]')) botao.classList.toggle('sec', botao.dataset.modo !== modoCapa);
-  $('#c-comando').hidden = !trocar;
   $('#c-ultimas').hidden = trocar || Boolean(materiaCapa);
   $('#c-nova').hidden = !materiaCapa; $('#c-nova-titulo').textContent = materiaCapa?.titulo || '';
-  $('#c-sites').hidden = $('#c-campos').hidden = !trocar && !materiaCapa;
+  $('#c-faixa-materias').hidden = trocar;
+  $('#c-faixa-campos').hidden = $('#c-sites').hidden = $('#c-campos').hidden = !trocar && !materiaCapa;
+  $('#c-faixa-campos').textContent = siteCapa ? 'Campos · ' + $(`[data-site=${siteCapa}]`).textContent : 'Campos';
 }
 function fecharSite() {
   siteCapa = ''; escolherCampo(''); $('#c-campos').replaceChildren();
@@ -646,7 +654,7 @@ function levarParaCapa(materia) {
   materiaCapa = materia; modoCapa = 'colocar';
   if ($('[data-aba=capa]').hidden) $('[data-ir=capa]').click();
   fecharPlano(); fecharSite(); desenharCapa(); estadoCapa('');
-  avisar('Escolha o site e depois o campo para onde ela vai.'); scrollTo(0, 0);
+  avisar('Agora escolha o site e o campo para onde ela vai.'); scrollTo(0, 0);
 }
 function soltarMateria() { materiaCapa = null; desenharCapa(); }
 let pedidoUltimas = 0, proximaUltimas = 0, termoUltimas = '';
@@ -670,7 +678,7 @@ async function listarUltimas(termo = '', pagina = 1) {
       return botao;
     }));
     $('#c-mais').hidden = !proxima;
-    $('#c-lista-estado').textContent = $('#c-lista').children.length ? 'Toque na matéria que vai para a capa.' : 'Nenhuma matéria encontrada. Tente outra palavra do título.';
+    $('#c-lista-estado').textContent = $('#c-lista').children.length ? 'Toque na matéria que vai para o Cardápio.' : 'Nenhuma matéria encontrada. Tente outra palavra do título.';
   } catch (erro) { if (pedido === pedidoUltimas) $('#c-lista-estado').textContent = erro.message; }
 }
 $('#c-pesquisa').onsubmit = e => { e.preventDefault(); $('#c-titulo').blur(); listarUltimas($('#c-titulo').value.trim()); };
@@ -687,10 +695,6 @@ $('#c-nova-tirar').onclick = () => {
   avisar(''); fecharSite(); soltarMateria();
   if (!$('#c-lista').children.length) listarUltimas($('#c-titulo').value.trim());
 };
-$('#c-comando').onsubmit = e => {
-  e.preventDefault(); $('#c-texto').blur(); $('#c-opcoes').replaceChildren();
-  naCapa('Montando a troca…', async () => mostrarPlano(await pedir('capaComando', { texto:$('#c-texto').value })));
-};
 $('#c-busca').onsubmit = e => {
   e.preventDefault(); $('#c-termo').blur();
   const site = siteCapa, para = campoCapa;
@@ -701,12 +705,12 @@ async function salvarCapa(plano) {
   await pedir('capaSalvar', { plano });
   // A lista da tela ficou velha: some até ser aberta de novo.
   // A matéria continua escolhida, para ir também à capa do outro site.
-  fecharPlano(); fecharSite(); $('#c-texto').value = '';
+  fecharPlano(); fecharSite(); desenharCapa();
   if (materiaCapa) avisar('Para colocar também no outro site, escolha o site e o campo.');
   scrollTo(0, 0); await acompanhar();
 }
 $('#c-salvar').onclick = () => naCapa('Mandando para o computador…', () => salvarCapa(planoCapa));
-$('#c-desfazer').onclick = () => { if (confirm('Desfazer a última troca? A capa do site volta como estava.')) naCapa('Mandando para o computador…', () => salvarCapa(desfazerCapa)); };
+$('#c-desfazer').onclick = () => { if (confirm('Desfazer a última troca? O Cardápio volta como estava.')) naCapa('Mandando para o computador…', () => salvarCapa(desfazerCapa)); };
 function mostrarCapa(tarefa) {
   desfazerCapa = !tarefa?.ocupada && tarefa?.desfazer || '';
   $('#c-desfazer').hidden = !desfazerCapa;
