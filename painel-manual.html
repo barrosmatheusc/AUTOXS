@@ -152,6 +152,8 @@ footer { color: #91a79b; font-size: 13px; line-height: 1.65; padding: 22px 12px 
 @keyframes claude-ponto { 0%, 100% { transform: none; opacity: .4; } 50% { transform: translateY(-7px); opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .claude-pontos i { animation: none; } }
 #claude-fotos-estado { margin: 4px 0 14px 23px; }
+#opcoes-pagina { margin-top: 16px; }
+#opcoes-pagina summary { width: fit-content; padding: 6px 0; cursor: pointer; font-weight: 600; }
 </style>
 <link rel="stylesheet" href="preferencias-visuais.css">
 </head>
@@ -304,11 +306,13 @@ footer { color: #91a79b; font-size: 13px; line-height: 1.65; padding: 22px 12px 
   <div class="miolo">
     <p class="explicacao">Combine com a outra pessoa qual página cada um vai usar. Serão conferidas as matérias da página escolhida somente acima de “Quanto foi o jogo Brasil x Japão hoje? Veja resultado dos gols” (14/10/2025). Essa matéria e as seguintes não serão abertas.</p>
     <div class="acoes"><button type="button" data-pagina="1">Página 1</button><button type="button" data-pagina="2">Página 2</button></div>
+    <details id="opcoes-pagina"><summary>Opções</summary>
     <label><input id="atualizacao-discreta" type="checkbox"> Executar em modo Discreto (sem trazer o Chrome para primeiro plano)</label>
     <label><input id="claude-fotos" type="checkbox" disabled> O Claude escolhe sozinho as fotos que faltarem</label>
     <label><input id="claude-envia" type="checkbox" disabled> Enviar ao site sozinho quando o Claude escolher a foto</label>
     <p id="claude-fotos-estado" class="recado" role="status"></p>
     <p class="recado">A escolha não reserva as matérias. No modo normal, o Chrome aparece para você acompanhar e revisar a atualização.</p>
+    </details>
   </div>
 </dialog>
 <dialog id="confirmar-acao" class="materia-dialog" aria-labelledby="titulo-confirmar">
@@ -422,6 +426,7 @@ const escolhaPagina = document.querySelector('#escolher-pagina');
 botao.addEventListener('click', () => {
   if (botao.disabled || escolhaPagina.open) return;
   document.querySelector('#atualizacao-discreta').checked = false;
+  document.querySelector('#opcoes-pagina').open = false;
   escolhaPagina.showModal();
   void opcaoClaude();
 });

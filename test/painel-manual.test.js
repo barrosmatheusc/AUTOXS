@@ -86,6 +86,7 @@ test('a caixa do Claude liga e desliga no computador, sem depender do celular', 
       const painel = await criarPainelManual(context, async () => ({ abertas:0, enviadas:0, pendentes:0 }),
         ...Array(9).fill(undefined), controle);
       await painel.getByRole('button', { name: 'Atualizar', exact: true }).click();
+      await painel.locator('#opcoes-pagina summary').click();
       await painel.locator('#claude-fotos:enabled').waitFor();
       return painel;
     };

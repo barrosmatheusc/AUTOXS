@@ -26,6 +26,9 @@ test('Visível é o padrão em cada rodada e Discreto depende de escolha explíc
     assert.match(await page.locator('#motivo-pendencia').innerText(), /título indica cultura/);
 
     await page.locator('#atualizar').click();
+    // As opções começam ocultas em toda abertura; a seta mostra.
+    assert.equal(await page.locator('#atualizacao-discreta').isVisible(), false);
+    await page.locator('#opcoes-pagina summary').click();
     await page.locator('#atualizacao-discreta').check();
     await page.locator('[data-pagina="2"]').click();
     await page.waitForFunction(() => document.querySelector('#atualizar').disabled === false);
@@ -34,6 +37,7 @@ test('Visível é o padrão em cada rodada e Discreto depende de escolha explíc
 
     await page.reload();
     await page.locator('#atualizar').click();
+    assert.equal(await page.locator('#opcoes-pagina').evaluate(d => d.open), false);
     assert.equal(await page.locator('#atualizacao-discreta').isChecked(), false);
     await page.locator('[data-pagina="1"]').click();
     await page.waitForFunction(() => document.querySelector('#atualizar').disabled === false);
